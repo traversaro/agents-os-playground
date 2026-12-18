@@ -654,6 +654,28 @@ index 0000000..0c23748
 +    LIBRARY DESTINATION "${CMAKE_INSTALL_LIBDIR}"
 +    ARCHIVE DESTINATION "${CMAKE_INSTALL_LIBDIR}")
 +endif()
+diff --git a/runtime/include/wolaz.hpp b/runtime/include/wolaz.hpp
+index 6cfbaaa..09a0f43 100644
+--- a/runtime/include/wolaz.hpp
++++ b/runtime/include/wolaz.hpp
+@@ -8,7 +8,7 @@
+ #include <cstddef>
+ #include <cstdint>
+ #include <cstring>
+-#include <iosfwd>
++#include <ios>
+ #include <iterator>
+ #include <limits>
+ #include <memory>
+@@ -156,7 +156,7 @@ class string_view final {
+   size_type size_;
+ };
+ 
+-// Writes the viewed chars. A template so that only <iosfwd> is needed here;
++// Writes the viewed chars. A template so that <ostream> is not needed here;
+ // the stream is complete wherever this is actually used.
+ template <class Ch, class Tr>
+ std::basic_ostream<Ch, Tr>& operator<<(std::basic_ostream<Ch, Tr>& os,
 diff --git a/runtime/test/CMakeLists.txt b/runtime/test/CMakeLists.txt
 new file mode 100644
 index 0000000..9b3984a
