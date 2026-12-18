@@ -1,0 +1,55 @@
+name: wolaz CMake build
+
+on:
+  push:
+    paths:
+      - wolaz-protobuf/**
+      - .github/workflows/wolaz-cmake.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, ubuntu-24.04-arm, macos-latest, windows-latest]
+    defaults:
+      run:
+        shell: bash
+        working-directory: wolaz
+    steps:
+      # The patch has LF line endings, so the sources must too.
+      - run: git config --global core.autocrlf false
+        working-directory: .
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: playground
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: woven-by-toyota/wolaz-protobuf
+          ref: c5c87e2bf6cba8d5e542df68a0c056f46f2372a5 # v1.0.3
+          path: wolaz
+          persist-credentials: false
+      - name: Apply the CMake patch
+        run: git apply ../playground/wolaz-protobuf/wolaz-cmake-pixi.patch
+      - uses: prefix-dev/setup-pixi@5185adfbffb4bd703da3010310260805d89ebb11 # v0.9.6
+        with:
+          run-install: false
+          cache: false
+      - name: Build and test
+        run: pixi run test
+      - name: Install, and build a downstream project
+        run: |
+          pixi run install
+          pixi run cmake -S ../playground/wolaz-protobuf/consumer -B build/consumer -G Ninja -DCMAKE_BUILD_TYPE=Release
+          pixi run cmake --build build/consumer
+          pixi run ctest --test-dir build/consumer --output-on-failure
+      - name: All tests, with the protobuf conformance suite where it runs
+        run: pixi run -e conformance test-conformance
