@@ -1,0 +1,2 @@
+addmain.c
+add_ftlc.obj : fatal error LNK1107: invalid or corrupt file: cannot read at 0xE70

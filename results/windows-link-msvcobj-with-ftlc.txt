@@ -1,0 +1,4 @@
+ftlc: error: 'add_cl.obj' is not an object file produced by ftlc -c for x64-windows (FTLC does not link prebuilt objects or libraries: compile their sources with it)
+
+1 error
+rc=1

@@ -1,0 +1,56 @@
+[fundamental]
+long                             4
+long long                        8
+wchar_t                          2
+long double                      8
+size_t                           8
+void*                            8
+PMF                              8
+PMD                              4
+[C structs]
+Plain                            40
+I64                              16
+LL                               8
+LD                               16
+Bits                             16
+MixBits                          8
+offset Plain.d                   8
+offset Plain.f                   24
+[C++ classes]
+EBO                              4
+MEBO                             8
+Base                             16
+Derived                          24
+NonPod                           8
+TailReuse                        12
+Multi                            40
+VA                               32
+Diamond                          56
+offset Derived.d                 16
+offset TailReuse.d               8
+offset Multi.y                   24
+offset Multi.z                   32
+offset Diamond.b                 24
+offset Diamond.d                 32
+vptr slot                        vtable address
+[std]
+std::string                      32
+std::string_view                 16
+std::vector<int>                 24
+std::vector<bool>                32
+std::map<int, int>               16
+std::unordered_map<int, int>     64
+std::list<int>                   16
+std::deque<int>                  40
+std::shared_ptr<int>             16
+std::unique_ptr<int>             8
+std::function<void()>            64
+std::optional<int>               8
+std::variant<int, double>        16
+std::any                         64
+std::mutex                       80
+std::exception                   24
+std::runtime_error               24
+std::exception_ptr               16
+std::ostringstream               232
+std::filesystem::path            32

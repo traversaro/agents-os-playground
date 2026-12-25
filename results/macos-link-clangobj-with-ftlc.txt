@@ -1,0 +1,4 @@
+ftlc: error: 'add_c.o' is not an object file produced by ftlc -c for a64-macos (FTLC does not link prebuilt objects or libraries: compile their sources with it)
+
+1 error
+rc=1

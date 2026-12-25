@@ -1,0 +1,7 @@
+add=5 (5)
+mix=321 (321)
+scale=2,4,6 (2,4,6) sizeof(Rec): native=40 ftlc=40
+sizeof(long): native=4 ftlc=8
+exported address found: yes
+callback=9 (9)
+rc=0

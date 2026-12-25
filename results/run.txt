@@ -1,0 +1,1 @@
+run https://github.com/traversaro/agents-os-playground/actions/runs/51863562299 bootstrap=success windows=success macos=success
