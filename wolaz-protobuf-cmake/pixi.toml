@@ -1,0 +1,17 @@
+# The environment for testing wolaz-protobuf's CMake build against the
+# conda-forge protobuf. CI copies it into the wolaz-protobuf checkout.
+[workspace]
+name = "wolaz-protobuf-ci"
+channels = ["conda-forge"]
+platforms = ["linux-64", "linux-aarch64", "osx-arm64", "win-64"]
+
+[dependencies]
+cmake = ">=3.22"
+ninja = "*"
+cxx-compiler = "*"
+# protobuf 36.2, the version wolaz-protobuf is tested with.
+libprotobuf = "7.36.2.*"
+libabseil = "*"
+# For building protobuf's conformance_test_runner.
+jsoncpp = "*"
+git = "*"

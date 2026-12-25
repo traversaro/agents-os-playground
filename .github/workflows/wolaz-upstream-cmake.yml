@@ -1,0 +1,101 @@
+name: wolaz upstream CMake build
+
+on:
+  push:
+    paths:
+      - wolaz-protobuf-cmake/**
+      - .github/workflows/wolaz-upstream-cmake.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  WOLAZ_REF: 73dacf61b640fdace0311e6e9e7cbb04aeec4adc # v1.0.5
+
+jobs:
+  # Against the conda-forge protobuf 36.2, with pixi: upstream's own test
+  # script, then the whole suite with wolaz-ctest.patch.
+  pixi:
+    name: pixi, ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, ubuntu-24.04-arm, macos-latest, windows-latest]
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - run: git config --global core.autocrlf false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: playground
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: woven-by-toyota/wolaz-protobuf
+          ref: ${{ env.WOLAZ_REF }}
+          path: wolaz
+          persist-credentials: false
+      - run: cp playground/wolaz-protobuf-cmake/pixi.toml wolaz/
+      - uses: prefix-dev/setup-pixi@5185adfbffb4bd703da3010310260805d89ebb11 # v0.9.6
+        with:
+          manifest-path: wolaz/pixi.toml
+          run-install: false
+          cache: false
+      # pixi runs the script with Git Bash, which on Windows is not the
+      # first bash on the PATH.
+      - name: Find bash
+        run: echo "CI_BASH=$(command -v cygpath >/dev/null && cygpath -m "$BASH" || echo "$BASH")" >> "$GITHUB_ENV"
+      - name: Upstream's run_cmake_tests.sh
+        working-directory: wolaz
+        run: pixi run "$CI_BASH" ../playground/wolaz-protobuf-cmake/ci.sh upstream ../build
+      - name: Apply wolaz-ctest.patch
+        if: success() || failure()
+        working-directory: wolaz
+        run: git -c user.name=ci -c user.email=ci@localhost am ../playground/wolaz-protobuf-cmake/wolaz-ctest.patch
+      - name: Whole test suite with ctest
+        if: success() || failure()
+        working-directory: wolaz
+        run: pixi run "$CI_BASH" ../playground/wolaz-protobuf-cmake/ci.sh suite ../build
+
+  # The way a user without protobuf builds it: the system compiler, the
+  # default generator (Visual Studio on Windows) and the protobuf the build
+  # downloads.
+  native:
+    name: download protobuf, ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - run: git config --global core.autocrlf false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: playground
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: woven-by-toyota/wolaz-protobuf
+          ref: ${{ env.WOLAZ_REF }}
+          path: wolaz
+          persist-credentials: false
+      - name: Apply wolaz-ctest.patch
+        working-directory: wolaz
+        run: git -c user.name=ci -c user.email=ci@localhost am ../playground/wolaz-protobuf-cmake/wolaz-ctest.patch
+      - name: Configure
+        run: >
+          cmake -S wolaz -B build -DCMAKE_BUILD_TYPE=Release
+          -DWOLAZ_BUILD_PLUGIN=ON -DWOLAZ_BUILD_TESTS=ON -DWOLAZ_FETCH_PROTOBUF=ON
+          -DWOLAZ_WARNINGS_AS_ERRORS=ON
+      - name: Build
+        run: cmake --build build --config Release --parallel 4
+      - name: Test
+        run: ctest --test-dir build -C Release --output-on-failure

@@ -1,0 +1,335 @@
+From 72f7ba16dba8722529deda021e28b34a3bf89aca Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Fri, 25 Dec 2026 13:43:24 +0100
+Subject: [PATCH 1/2] CMake: run the Bazel test suite with ctest
+
+With WOLAZ_BUILD_TESTS and WOLAZ_BUILD_PLUGIN, register the tests that
+Bazel runs: runtime_test, example_test, road_testwork_decode,
+road_testwork_encode and allocation_test (not with MSVC, which has no
+aligned_alloc). cpp14_test needs protobuf's sources
+(WOLAZ_PROTOBUF_SOURCE_DIR, set automatically for a downloaded protobuf),
+and the conformance tests also need protobuf's conformance_test_runner
+(WOLAZ_CONFORMANCE_TEST_RUNNER).
+---
+ CMakeLists.txt              |  13 ++++
+ cmake/WolazTesting.cmake    | 114 ++++++++++++++++++++++++++++++++++++
+ conformance/CMakeLists.txt  |  54 +++++++++++++++++
+ runtime/test/CMakeLists.txt |   4 ++
+ test/CMakeLists.txt         |  55 +++++++++++++++++
+ 5 files changed, 240 insertions(+)
+ create mode 100644 cmake/WolazTesting.cmake
+ create mode 100644 conformance/CMakeLists.txt
+ create mode 100644 runtime/test/CMakeLists.txt
+ create mode 100644 test/CMakeLists.txt
+
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index 7cefe2e..f5ef1f6 100644
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -68,6 +68,19 @@ include(cmake/WolazGenerate.cmake)
+ if(WOLAZ_BUILD_TESTS)
+   enable_testing()
+   add_subdirectory(cmake/test)
++  # The tests Bazel runs, which compare Wolaz with stock protobuf, so need the
++  # plugin's protobuf. See cmake/WolazTesting.cmake.
++  if(TARGET protoc-gen-wolaz)
++    include(cmake/WolazTesting.cmake)
++    add_subdirectory(runtime/test)
++    add_subdirectory(test)
++    if(WOLAZ_PROTOBUF_SOURCE_DIR AND WOLAZ_CONFORMANCE_TEST_RUNNER)
++      add_subdirectory(conformance)
++    else()
++      message(STATUS "Wolaz: the conformance tests need "
++                     "WOLAZ_PROTOBUF_SOURCE_DIR and WOLAZ_CONFORMANCE_TEST_RUNNER")
++    endif()
++  endif()
+ endif()
+ 
+ if(WOLAZ_INSTALL)
+diff --git a/cmake/WolazTesting.cmake b/cmake/WolazTesting.cmake
+new file mode 100644
+index 0000000..c526481
+--- /dev/null
++++ b/cmake/WolazTesting.cmake
+@@ -0,0 +1,114 @@
++# Helpers for Wolaz's own tests, the ones Bazel runs (WOLAZ_BUILD_TESTS with
++# WOLAZ_BUILD_PLUGIN). They compare Wolaz with stock protobuf, so they need
++# protobuf's CMake package or the protobuf the plugin build downloaded. Not
++# installed.
++
++include_guard(GLOBAL)
++include(FetchContent)
++
++# The protobuf the plugin build downloaded, if it did. Otherwise the plugin
++# build found an installed one, but in its own directory, where its imported
++# targets stay.
++FetchContent_GetProperties(protobuf)
++if(NOT protobuf_POPULATED AND NOT TARGET protobuf::libprotobuf)
++  find_package(protobuf CONFIG REQUIRED)
++endif()
++
++# protobuf does not install the conformance suite's .proto files or its
++# runner. With a downloaded protobuf, its sources are used.
++set(_wolaz_default_protobuf_source_dir "")
++if(protobuf_POPULATED)
++  set(_wolaz_default_protobuf_source_dir "${protobuf_SOURCE_DIR}")
++endif()
++set(WOLAZ_PROTOBUF_SOURCE_DIR "${_wolaz_default_protobuf_source_dir}" CACHE PATH
++    "protobuf's sources, of the version built against. Enables cpp14_test")
++set(WOLAZ_CONFORMANCE_TEST_RUNNER "" CACHE FILEPATH
++    "protobuf's conformance_test_runner; enables the conformance tests")
++
++# A downloaded protobuf's targets do not carry its include directories; see
++# plugin/CMakeLists.txt.
++set(_wolaz_test_protobuf_includes "")
++if(protobuf_POPULATED)
++  set(_wolaz_test_protobuf_includes
++      "${protobuf_SOURCE_DIR}/src" "${protobuf_BINARY_DIR}/src"
++      "${protobuf_SOURCE_DIR}/third_party/utf8_range")
++endif()
++
++if(NOT COMMAND protobuf_generate)
++  if(WOLAZ_PROTOBUF_SOURCE_DIR)
++    include("${WOLAZ_PROTOBUF_SOURCE_DIR}/cmake/protobuf-generate.cmake")
++  else()
++    message(FATAL_ERROR "Wolaz's tests need protobuf_generate(), from "
++                        "protobuf's CMake package or its sources")
++  endif()
++endif()
++
++# The well-known types that the conformance suite's messages import.
++# wolaz_generate() generates only the files it is given, and a generated
++# header includes the headers of the file's imports.
++set(WOLAZ_TEST_WELL_KNOWN_TYPES
++    any duration empty field_mask struct timestamp wrappers)
++
++# wolaz_test_wolaz_proto(<name> PROTOS <path>... IMPORT_DIRS <dir>...)
++#
++# An INTERFACE library of Wolaz code, like Bazel's wolaz_proto_library. One
++# per set of files, so that tests that share them generate them once.
++function(wolaz_test_wolaz_proto name)
++  cmake_parse_arguments(PARSE_ARGV 1 arg "" "" "PROTOS;IMPORT_DIRS")
++  set(out_dir "${CMAKE_CURRENT_BINARY_DIR}/${name}")
++  wolaz_generate(
++    OUT_VAR headers
++    PROTOS ${arg_PROTOS}
++    IMPORT_DIRS ${arg_IMPORT_DIRS}
++    PROTOC_OUT_DIR "${out_dir}")
++  add_custom_target(${name}_generate DEPENDS ${headers})
++  add_library(${name} INTERFACE)
++  add_dependencies(${name} ${name}_generate)
++  target_include_directories(${name} INTERFACE "${out_dir}")
++  target_link_libraries(${name} INTERFACE wolaz::runtime)
++endfunction()
++
++# wolaz_test_cc_proto(<name> PROTOS <path>... IMPORT_DIRS <dir>...)
++#
++# A library of stock protobuf code, like Bazel's cc_proto_library.
++function(wolaz_test_cc_proto name)
++  cmake_parse_arguments(PARSE_ARGV 1 arg "" "" "PROTOS;IMPORT_DIRS")
++  set(out_dir "${CMAKE_CURRENT_BINARY_DIR}/${name}")
++  file(MAKE_DIRECTORY "${out_dir}")
++  add_library(${name} STATIC)
++  protobuf_generate(
++    TARGET ${name}
++    LANGUAGE cpp
++    PROTOS ${arg_PROTOS}
++    IMPORT_DIRS ${arg_IMPORT_DIRS}
++    PROTOC_OUT_DIR "${out_dir}")
++  # SYSTEM: warnings in stock protobuf's code are not ours.
++  target_include_directories(${name} SYSTEM PUBLIC
++                             "${out_dir}" ${_wolaz_test_protobuf_includes})
++  target_link_libraries(${name} PUBLIC protobuf::libprotobuf)
++  target_compile_features(${name} PUBLIC cxx_std_17)
++endfunction()
++
++# wolaz_test(<name> [CXX14] SOURCES <source>... LIBS <library>...)
++#
++# A test, compiled as C++17 with WOLAZ_WARNING_FLAGS, or with CXX14 as
++# C++14, with -pedantic-errors, as in bazel/copts.bzl.
++function(wolaz_test name)
++  cmake_parse_arguments(PARSE_ARGV 1 arg "CXX14" "" "SOURCES;LIBS")
++  add_executable(${name} ${arg_SOURCES})
++  target_link_libraries(${name} PRIVATE ${arg_LIBS})
++  target_compile_options(${name} PRIVATE ${WOLAZ_WARNING_FLAGS})
++  if(arg_CXX14)
++    set_target_properties(${name} PROPERTIES
++      CXX_STANDARD 14 CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF)
++    target_compile_options(${name} PRIVATE
++      $<$<CXX_COMPILER_ID:GNU,Clang,AppleClang>:-pedantic-errors>
++      # Otherwise MSVC reports __cplusplus as 199711L.
++      $<$<CXX_COMPILER_ID:MSVC>:/Zc:__cplusplus>)
++  else()
++    target_compile_features(${name} PRIVATE cxx_std_17)
++    target_include_directories(${name} SYSTEM PRIVATE
++                               ${_wolaz_test_protobuf_includes})
++  endif()
++  add_test(NAME ${name} COMMAND ${name})
++endfunction()
+diff --git a/conformance/CMakeLists.txt b/conformance/CMakeLists.txt
+new file mode 100644
+index 0000000..eb190cd
+--- /dev/null
++++ b/conformance/CMakeLists.txt
+@@ -0,0 +1,54 @@
++# As conformance/BUILD.bazel: protobuf's conformance suite, run by its
++# conformance_test_runner. See cmake/WolazTesting.cmake.
++
++set(root "${WOLAZ_PROTOBUF_SOURCE_DIR}")
++set(src "${root}/src")
++list(TRANSFORM WOLAZ_TEST_WELL_KNOWN_TYPES
++     REPLACE "(.+)" "${src}/google/protobuf/\\1.proto" OUTPUT_VARIABLE wkt)
++
++set(test_messages
++    "${src}/google/protobuf/test_messages_proto2.proto"
++    "${src}/google/protobuf/test_messages_proto3.proto")
++set(test_messages_editions
++    "${root}/conformance/test_protos/test_messages_edition2023.proto"
++    "${root}/editions/golden/test_messages_proto2_editions.proto"
++    "${root}/editions/golden/test_messages_proto3_editions.proto")
++
++wolaz_test_wolaz_proto(conformance_wolaz_proto
++  PROTOS ${test_messages} ${test_messages_editions} ${wkt}
++  IMPORT_DIRS "${src}" "${root}")
++
++# One library per import directory: protobuf_generate() names each output
++# after the first import directory that contains its .proto.
++wolaz_test_cc_proto(conformance_cc_proto
++  PROTOS "${root}/conformance/conformance.proto"
++  IMPORT_DIRS "${root}")
++wolaz_test_cc_proto(test_messages_cc_proto
++  PROTOS ${test_messages}
++  IMPORT_DIRS "${src}")
++wolaz_test_cc_proto(test_messages_editions_cc_proto
++  PROTOS ${test_messages_editions}
++  IMPORT_DIRS "${root}" "${src}")
++
++# The runner starts the testee, which is a program rather than a test.
++function(wolaz_conformance_test name testee failure_list)
++  add_executable(${testee} ${testee}.cpp)
++  target_link_libraries(${testee} PRIVATE
++    conformance_wolaz_proto conformance_cc_proto ${ARGN})
++  target_compile_features(${testee} PRIVATE cxx_std_17)
++  target_compile_options(${testee} PRIVATE ${WOLAZ_WARNING_FLAGS})
++  set(output_dir "${CMAKE_CURRENT_BINARY_DIR}/${name}")
++  file(MAKE_DIRECTORY "${output_dir}")
++  add_test(NAME ${name} COMMAND
++    "${WOLAZ_CONFORMANCE_TEST_RUNNER}"
++    --enforce_recommended
++    --maximum_edition 2023
++    --failure_list "${CMAKE_CURRENT_SOURCE_DIR}/${failure_list}"
++    --output_dir "${output_dir}"
++    $<TARGET_FILE:${testee}>)
++endfunction()
++
++wolaz_conformance_test(conformance_test wolaz_conformer
++  failure_list_wolaz.txt test_messages_cc_proto test_messages_editions_cc_proto)
++wolaz_conformance_test(conformance_encode_test wolaz_encode_conformer
++  failure_list_wolaz_encode.txt)
+diff --git a/runtime/test/CMakeLists.txt b/runtime/test/CMakeLists.txt
+new file mode 100644
+index 0000000..116c07c
+--- /dev/null
++++ b/runtime/test/CMakeLists.txt
+@@ -0,0 +1,4 @@
++# As runtime/test/BUILD.bazel. See cmake/WolazTesting.cmake.
++wolaz_test(runtime_test
++  SOURCES runtime_test.cpp
++  LIBS wolaz::runtime protobuf::libprotobuf)
+diff --git a/test/CMakeLists.txt b/test/CMakeLists.txt
+new file mode 100644
+index 0000000..0da5974
+--- /dev/null
++++ b/test/CMakeLists.txt
+@@ -0,0 +1,55 @@
++# As test/BUILD.bazel. See cmake/WolazTesting.cmake.
++#
++# The tests include "test/<name>.wolaz.hpp" and "test/<name>.pb.h", so the
++# import directory is the repository root.
++
++foreach(proto IN ITEMS example road_testwork)
++  wolaz_test_wolaz_proto(${proto}_wolaz_proto
++    PROTOS "${CMAKE_CURRENT_SOURCE_DIR}/${proto}.proto"
++    IMPORT_DIRS "${PROJECT_SOURCE_DIR}")
++  wolaz_test_cc_proto(${proto}_cc_proto
++    PROTOS "${CMAKE_CURRENT_SOURCE_DIR}/${proto}.proto"
++    IMPORT_DIRS "${PROJECT_SOURCE_DIR}")
++endforeach()
++
++wolaz_test(example_test
++  SOURCES example_test.cpp
++  LIBS example_cc_proto example_wolaz_proto)
++wolaz_test(road_testwork_decode
++  SOURCES road_testwork_decode.cpp
++  LIBS road_testwork_cc_proto road_testwork_wolaz_proto)
++wolaz_test(road_testwork_encode
++  SOURCES road_testwork_encode.cpp
++  LIBS road_testwork_cc_proto road_testwork_wolaz_proto)
++
++# allocation_test replaces operator new with aligned_alloc(), which MSVC's C
++# library does not have.
++if(NOT MSVC)
++  wolaz_test(allocation_test
++    SOURCES allocation_test.cpp
++    LIBS example_cc_proto example_wolaz_proto
++         road_testwork_cc_proto road_testwork_wolaz_proto)
++endif()
++
++# Links no stock protobuf, which needs C++17, so it needs the conformance
++# suite's messages from protobuf's sources.
++if(WOLAZ_PROTOBUF_SOURCE_DIR)
++  set(src "${WOLAZ_PROTOBUF_SOURCE_DIR}/src")
++  list(TRANSFORM WOLAZ_TEST_WELL_KNOWN_TYPES
++       REPLACE "(.+)" "${src}/google/protobuf/\\1.proto" OUTPUT_VARIABLE wkt)
++  wolaz_test_wolaz_proto(utf8_wolaz_proto
++    PROTOS "${CMAKE_CURRENT_SOURCE_DIR}/utf8.proto"
++           "${CMAKE_CURRENT_SOURCE_DIR}/utf8_proto2.proto"
++    IMPORT_DIRS "${PROJECT_SOURCE_DIR}")
++  wolaz_test_wolaz_proto(test_messages_wolaz_proto
++    PROTOS "${src}/google/protobuf/test_messages_proto2.proto"
++           "${src}/google/protobuf/test_messages_proto3.proto"
++           ${wkt}
++    IMPORT_DIRS "${src}")
++  wolaz_test(cpp14_test CXX14
++    SOURCES cpp14_test.cpp
++    LIBS example_wolaz_proto road_testwork_wolaz_proto utf8_wolaz_proto
++         test_messages_wolaz_proto)
++else()
++  message(STATUS "Wolaz: cpp14_test needs WOLAZ_PROTOBUF_SOURCE_DIR")
++endif()
+-- 
+2.43.0
+
+
+From 8705dc5a71e634370224e046be38d398ef4ce0f9 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Fri, 25 Dec 2026 13:43:25 +0100
+Subject: [PATCH 2/2] allocation_test: keep the counter's own check from being
+ optimized away
+
+The compiler may remove a new-expression whose result is only deleted, so
+with optimization test_counter_counts saw no allocation. Storing the
+pointer in a volatile variable keeps it.
+---
+ test/allocation_test.cpp | 5 ++++-
+ 1 file changed, 4 insertions(+), 1 deletion(-)
+
+diff --git a/test/allocation_test.cpp b/test/allocation_test.cpp
+index 7a77f1f..23e5525 100644
+--- a/test/allocation_test.cpp
++++ b/test/allocation_test.cpp
+@@ -306,7 +306,10 @@ void test_encode_does_not_allocate() {
+ 
+ // The counter itself works.
+ void test_counter_counts() {
+-  CHECK(allocations_during([] { delete new int(1); }) > 0);
++  CHECK(allocations_during([] {
++    int* volatile p = new int(1);
++    delete p;
++  }) > 0);
+   CHECK(allocations_during([] {
+           std::vector<int> v(1000);
+           static_cast<void>(v);
+-- 
+2.43.0
+
