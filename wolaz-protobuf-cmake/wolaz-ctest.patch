@@ -1,7 +1,7 @@
 From 72f7ba16dba8722529deda021e28b34a3bf89aca Mon Sep 17 00:00:00 2001
 From: Claude <noreply@anthropic.com>
 Date: Fri, 25 Dec 2026 13:43:24 +0100
-Subject: [PATCH 1/2] CMake: run the Bazel test suite with ctest
+Subject: [PATCH 1/3] CMake: run the Bazel test suite with ctest
 
 With WOLAZ_BUILD_TESTS and WOLAZ_BUILD_PLUGIN, register the tests that
 Bazel runs: runtime_test, example_test, road_testwork_decode,
@@ -304,7 +304,7 @@ index 0000000..0da5974
 From 8705dc5a71e634370224e046be38d398ef4ce0f9 Mon Sep 17 00:00:00 2001
 From: Claude <noreply@anthropic.com>
 Date: Fri, 25 Dec 2026 13:43:25 +0100
-Subject: [PATCH 2/2] allocation_test: keep the counter's own check from being
+Subject: [PATCH 2/3] allocation_test: keep the counter's own check from being
  optimized away
 
 The compiler may remove a new-expression whose result is only deleted, so
@@ -330,6 +330,112 @@ index 7a77f1f..23e5525 100644
    CHECK(allocations_during([] {
            std::vector<int> v(1000);
            static_cast<void>(v);
+-- 
+2.43.0
+
+
+From d53d9bd72b25dfb1e7b24a4e10fff9c370af70d4 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Fri, 25 Dec 2026 13:56:40 +0100
+Subject: [PATCH 3/3] CMake: fix wolaz_generate() with Make and Visual Studio,
+ and the install test on Windows
+
+wolaz_generate() created PROTOC_OUT_DIR only when it ran protoc itself.
+Through protobuf_generate(), protoc failed when the directory did not
+exist, as with the Unix Makefiles and Visual Studio generators, which
+unlike Ninja do not create the directories of a command's outputs.
+
+installed_files_golden.txt named the library libwolaz.a and the plugin
+protoc-gen-wolaz, which on Windows are wolaz.lib and protoc-gen-wolaz.exe.
+---
+ cmake/WolazGenerate.cmake             | 4 +++-
+ cmake/test/CMakeLists.txt             | 3 +++
+ cmake/test/check_install.cmake        | 7 +++++--
+ cmake/test/installed_files_golden.txt | 8 +++++---
+ 4 files changed, 16 insertions(+), 6 deletions(-)
+
+diff --git a/cmake/WolazGenerate.cmake b/cmake/WolazGenerate.cmake
+index 326abd8..fe96490 100644
+--- a/cmake/WolazGenerate.cmake
++++ b/cmake/WolazGenerate.cmake
+@@ -94,6 +94,9 @@ function(wolaz_generate)
+   endif()
+ 
+   _wolaz_find_tools(protoc plugin plugin_dep)
++  # protoc does not create its output directory, and only some generators
++  # (Ninja) create the directories of a command's outputs.
++  file(MAKE_DIRECTORY "${arg_PROTOC_OUT_DIR}")
+ 
+   set(import_dirs)
+   set(import_args)
+@@ -148,7 +151,6 @@ function(wolaz_generate)
+       # rebuilt plugin would not regenerate the headers without this.
+       DEPENDENCIES ${plugin_dep})
+   else()
+-    file(MAKE_DIRECTORY "${arg_PROTOC_OUT_DIR}")
+     list(LENGTH proto_files count)
+     math(EXPR last "${count} - 1")
+     foreach(i RANGE ${last})
+diff --git a/cmake/test/CMakeLists.txt b/cmake/test/CMakeLists.txt
+index d4683cf..e94d797 100644
+--- a/cmake/test/CMakeLists.txt
++++ b/cmake/test/CMakeLists.txt
+@@ -49,6 +49,9 @@ if(WOLAZ_INSTALL
+              "-DBINDIR=${CMAKE_INSTALL_BINDIR}"
+              "-DINCLUDEDIR=${CMAKE_INSTALL_INCLUDEDIR}"
+              "-DHAS_PLUGIN=${has_plugin}"
++             "-DLIB_PREFIX=${CMAKE_STATIC_LIBRARY_PREFIX}"
++             "-DLIB_SUFFIX=${CMAKE_STATIC_LIBRARY_SUFFIX}"
++             "-DEXE_SUFFIX=${CMAKE_EXECUTABLE_SUFFIX}"
+              "-DCONFIG=$<CONFIG>"
+              -P "${CMAKE_CURRENT_SOURCE_DIR}/check_install.cmake")
+ endif()
+diff --git a/cmake/test/check_install.cmake b/cmake/test/check_install.cmake
+index 3ef1284..b1a5200 100644
+--- a/cmake/test/check_install.cmake
++++ b/cmake/test/check_install.cmake
+@@ -1,7 +1,7 @@
+ # Installs the build in BUILD_DIR into a scratch prefix, and checks that the
+ # installed files are exactly those in GOLDEN. Lines in GOLDEN may use
+-# @LIBDIR@, @BINDIR@, @INCLUDEDIR@ and @CONFIG@ (the build type, lower case,
+-# or `noconfig`); lines starting `plugin:` are expected only if HAS_PLUGIN.
++# @LIBDIR@, @BINDIR@, @INCLUDEDIR@, @CONFIG@ (the build type, lower case,
++# or `noconfig`), @LIB_PREFIX@, @LIB_SUFFIX@ and @EXE_SUFFIX@; lines starting `plugin:` are expected only if HAS_PLUGIN.
+ # Run by the wolaz_install_test test.
+ 
+ # Without this, CMake expands "@VAR@" in quoted arguments (policy CMP0053).
+@@ -48,6 +48,9 @@ foreach(line IN LISTS lines)
+   string(REPLACE "@BINDIR@" "${BINDIR}" line "${line}")
+   string(REPLACE "@INCLUDEDIR@" "${INCLUDEDIR}" line "${line}")
+   string(REPLACE "@CONFIG@" "${CONFIG}" line "${line}")
++  string(REPLACE "@LIB_PREFIX@" "${LIB_PREFIX}" line "${line}")
++  string(REPLACE "@LIB_SUFFIX@" "${LIB_SUFFIX}" line "${line}")
++  string(REPLACE "@EXE_SUFFIX@" "${EXE_SUFFIX}" line "${line}")
+   list(APPEND expected "${line}")
+ endforeach()
+ list(SORT expected)
+diff --git a/cmake/test/installed_files_golden.txt b/cmake/test/installed_files_golden.txt
+index 462a080..2530c50 100644
+--- a/cmake/test/installed_files_golden.txt
++++ b/cmake/test/installed_files_golden.txt
+@@ -1,12 +1,14 @@
+ # The files `cmake --install` installs, relative to the install prefix.
+ # Checked by the wolaz_install_test test (cmake/test/check_install.cmake).
+-# `plugin:` lines are installed only with WOLAZ_BUILD_PLUGIN.
++# `plugin:` lines are installed only with WOLAZ_BUILD_PLUGIN. @LIB_PREFIX@,
++# @LIB_SUFFIX@ and @EXE_SUFFIX@ are the platform's, as lib and .a, or .lib
++# and .exe.
+ @INCLUDEDIR@/wolaz.hpp
+-@LIBDIR@/libwolaz.a
++@LIBDIR@/@LIB_PREFIX@wolaz@LIB_SUFFIX@
+ @LIBDIR@/cmake/wolaz/WolazGenerate.cmake
+ @LIBDIR@/cmake/wolaz/wolaz-config-version.cmake
+ @LIBDIR@/cmake/wolaz/wolaz-config.cmake
+ @LIBDIR@/cmake/wolaz/wolaz-targets-@CONFIG@.cmake
+ @LIBDIR@/cmake/wolaz/wolaz-targets.cmake
+ @LIBDIR@/pkgconfig/wolaz.pc
+-plugin: @BINDIR@/protoc-gen-wolaz
++plugin: @BINDIR@/protoc-gen-wolaz@EXE_SUFFIX@
 -- 
 2.43.0
 
