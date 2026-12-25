@@ -1,0 +1,123 @@
+name: ftlc-abi
+on:
+  push:
+    branches: [ftlc-abi-ci]
+permissions:
+  contents: read
+concurrency: {group: ftlc-abi, cancel-in-progress: true}
+env:
+  FTLC_REV: 893228e
+defaults:
+  run: {shell: bash}
+jobs:
+  bootstrap:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - name: Bootstrap FTLC from source (GCC 14)
+        run: |
+          git clone -q https://github.com/rysana-os/ftlc ftlc && cd ftlc && git checkout -q $FTLC_REV
+          F="-std=c++23 -O3 -w"; mkdir -p build/gen ../dist
+          g++-14 -std=c++23 -O2 src/tools/mkembed.cpp -o build/mkembed && build/mkembed src build/gen
+          g++-14 -std=c++23 -O1 -Isrc -Ibuild/gen src/tools/mkimage.cpp -o build/mkimage
+          build/mkimage build/gen/libimage.bin build/gen/libimage_embed.cpp
+          g++-14 -std=c++23 -O0 -w -Isrc -Ibuild/gen src/unity.cpp -static -o build/stage0
+          build/stage0 $F -Isrc -Ibuild/gen src/unity.cpp -static -o build/stage1
+          cp build/stage1 ../dist/ftlc-linux
+          for t in x64-windows a64-macos; do
+            arch=${t%%-*} os=${t#*-} G=build/gen/$t; D="-DFTL_ARCH_${arch^^} -DFTL_OS_${os^^}"
+            build/mkembed src $G $t
+            build/stage1 $F $D -Isrc -I$G src/tools/mkimage.cpp -o build/mkimage-$t
+            build/mkimage-$t $G/libimage.bin $G/libimage_embed.cpp
+            build/stage1 $F $D -Isrc -I$G src/unity.cpp -static -o build/cross-$t
+            build/cross-$t $F $D -Isrc -I$G src/unity.cpp -o ../dist/ftlc-$t
+          done
+          mv ../dist/ftlc-x64-windows ../dist/ftlc.exe
+          ls -l ../dist
+      - name: Linux probes
+        run: |
+          mkdir -p out && cd ftlc-abi
+          g++-14 -std=c++20 -w probe.cpp -o p && ./p > ../out/linux-gcc.txt
+          clang++ -std=c++20 -w probe.cpp -o p && ./p > ../out/linux-clang.txt
+          ../dist/ftlc-linux -w probe.cpp -o p && ./p > ../out/linux-ftlc.txt
+      - uses: actions/upload-artifact@v4
+        with: {name: dist, path: dist}
+      - uses: actions/upload-artifact@v4
+        with: {name: out-linux, path: out}
+  windows:
+    needs: bootstrap
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: {name: dist, path: dist}
+      - name: MSVC side
+        shell: cmd
+        run: |
+          for /f "usebackq delims=" %%i in (`"C:\Program Files (x86)\Microsoft Visual Studio\Installer\vswhere.exe" -latest -property installationPath`) do call "%%i\VC\Auxiliary\Build\vcvars64.bat"
+          mkdir out
+          cd ftlc-abi
+          cl /nologo /Bv 2> ..\out\windows-cl-version.txt
+          cl /nologo /std:c++20 /EHsc /w probe.cpp /Fe:probe_cl.exe && probe_cl.exe > ..\out\windows-msvc.txt
+          cl /nologo /O2 /LD native.c /Fe:native.dll
+          cl /nologo /c add.c /Foadd_cl.obj
+          ..\dist\ftlc.exe -c add.c -o add_ftlc.obj
+          (cl /nologo addmain.c add_ftlc.obj /Fe:x.exe) > ..\out\windows-link-ftlcobj-with-msvc.txt 2>&1
+          exit /b 0
+      - name: FTLC side
+        run: |
+          set +e; cd ftlc-abi; F=../dist/ftlc.exe; O=../out
+          $F --version > $O/windows-ftlc-version.txt 2>&1
+          $F -w probe.cpp -o probe_ftlc.exe > $O/windows-ftlc.log 2>&1 && ./probe_ftlc.exe | tr -d '\r' > $O/windows-ftlc.txt
+          sed -i 's/\r$//' $O/windows-msvc.txt
+          $F addmain.c add_cl.obj -o y.exe > $O/windows-link-msvcobj-with-ftlc.txt 2>&1; echo "rc=$?" >> $O/windows-link-msvcobj-with-ftlc.txt
+          $F -w -DTEST_WIN '-DNATIVE_LIB="native.dll"' use.c -o use.exe > $O/windows-call-msvc-dll.txt 2>&1; ./use.exe >> $O/windows-call-msvc-dll.txt 2>&1; echo "rc=$?" >> $O/windows-call-msvc-dll.txt
+          curl -fsSL -o pixi.zip https://github.com/prefix-dev/pixi/releases/latest/download/pixi-x86_64-pc-windows-msvc.zip && 7z x -y pixi.zip > /dev/null && ./pixi.exe install
+          ls .pixi/envs/default/Library/bin | grep -i -E '^z' > $O/windows-conda-zlib.txt
+          Z=$(ls .pixi/envs/default/Library/bin | grep -i -E '^(zlib|z)[0-9]*\.dll$' | head -1)
+          $F -w "-DZLIB_LIB=\"$Z\"" zuse.c -o zuse.exe >> $O/windows-conda-zlib.txt 2>&1
+          ./pixi.exe run ./zuse.exe >> $O/windows-conda-zlib.txt 2>&1; echo "rc=$?" >> $O/windows-conda-zlib.txt
+          exit 0
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: {name: out-windows, path: out}
+  macos:
+    needs: bootstrap
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: {name: dist, path: dist}
+      - name: Probes
+        run: |
+          set +e; mkdir -p out; cd ftlc-abi; F=$PWD/../dist/ftlc-a64-macos; O=../out; chmod +x $F
+          $F --version > $O/macos-ftlc-version.txt 2>&1; clang --version > $O/macos-clang-version.txt
+          clang++ -std=c++20 -w probe.cpp -o p && ./p > $O/macos-appleclang.txt
+          $F -w probe.cpp -o pf > $O/macos-ftlc.log 2>&1 && ./pf > $O/macos-ftlc.txt
+          clang -c add.c -o add_c.o; $F addmain.c add_c.o -o y > $O/macos-link-clangobj-with-ftlc.txt 2>&1; echo "rc=$?" >> $O/macos-link-clangobj-with-ftlc.txt
+          clang -O2 -dynamiclib native.c -o libnative.dylib -install_name $PWD/libnative.dylib
+          $F -w "-DNATIVE_LIB=\"$PWD/libnative.dylib\"" use.c -o use > $O/macos-call-dylib.txt 2>&1; ./use >> $O/macos-call-dylib.txt 2>&1; echo "rc=$?" >> $O/macos-call-dylib.txt
+          curl -fsSL https://github.com/prefix-dev/pixi/releases/latest/download/pixi-aarch64-apple-darwin.tar.gz | tar xz && ./pixi install
+          $F -w "-DZLIB_LIB=\"$PWD/.pixi/envs/default/lib/libz.1.dylib\"" zuse.c -o zuse > $O/macos-conda-zlib.txt 2>&1; ./zuse >> $O/macos-conda-zlib.txt 2>&1; echo "rc=$?" >> $O/macos-conda-zlib.txt
+          exit 0
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: {name: out-macos, path: out}
+  results:
+    needs: [bootstrap, windows, macos]
+    if: always()
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: {pattern: 'out-*', path: results, merge-multiple: true}
+      - name: Push to the results branch
+        run: |
+          echo "run https://github.com/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID bootstrap=${{ needs.bootstrap.result }} windows=${{ needs.windows.result }} macos=${{ needs.macos.result }}" > results/run.txt
+          git config user.name github-actions; git config user.email github-actions@users.noreply.github.com
+          git checkout -q --orphan ftlc-abi-ci-results && git rm -rfq . && git add results && git commit -qm "ftlc-abi results of $GITHUB_SHA" && git push -f origin ftlc-abi-ci-results

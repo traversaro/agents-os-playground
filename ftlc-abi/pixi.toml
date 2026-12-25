@@ -1,0 +1,6 @@
+[workspace]
+name = "ftlc-abi"
+channels = ["conda-forge"]
+platforms = ["linux-64", "win-64", "osx-arm64"]
+[dependencies]
+zlib = "*"
