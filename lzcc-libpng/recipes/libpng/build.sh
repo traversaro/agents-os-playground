@@ -18,7 +18,7 @@ grep -E '^(PASS|FAIL|ERROR|# )' check.txt || tail -40 check.txt
 
 { set +x; } 2>/dev/null
 echo "== which libpng did the tests load, and who compiled it"
-LD_DEBUG=files LD_LIBRARY_PATH=$PWD/.libs .libs/pngtest 2>&1 | grep -E 'calling init:.*(libpng|libftlc|libz)' | tee loaded.txt
+LD_DEBUG=files LD_LIBRARY_PATH=$PWD/.libs .libs/pngtest 2>&1 | grep -E 'calling init:.*(libpng|libftlc|libz)' | tee loaded.txt || true   # pngtest may crash
 grep -q "$PWD/.libs/libpng16.so.16" loaded.txt
 readelf -d .libs/libpng16.so.16 | grep NEEDED
 echo "foreign __ftlc_rt_ imports: $(nm -D .libs/libpng16.so.16 | grep -c __ftlc_rt_)"
