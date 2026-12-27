@@ -8,7 +8,7 @@ download (source not fetched), timeout, conflict, error, not-run (budget used up
 For passing ports, `link` says whether every object of its static libraries also compiles to
 machine code and links: FTLC only does that at link time.
 """
-import argparse, json, os, re, shutil, signal, subprocess, sys, time
+import argparse, json, os, re, shutil, signal, subprocess, sys, threading, time
 from pathlib import Path
 
 ap = argparse.ArgumentParser()
@@ -23,14 +23,21 @@ HERE = Path(__file__).resolve().parent
 OUT = Path(a.out); (OUT / "logs").mkdir(parents=True, exist_ok=True)
 start = time.time()
 failed = {}                                   # "port:triplet" -> outcome
-if a.known: failed.update({k: v for k, v in json.load(open(a.known)).items() if v in ("fail", "timeout")})
+if a.known: failed.update({k: v for k, v in json.load(open(a.known)).items() if v in ("fail", "timeout", "memory")})
 ANSI = re.compile(r"\x1b\[[0-9;]*m")
 
 def run(cmd, timeout, cwd=None):
     p = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, cwd=cwd,
                          start_new_session=True, stdin=subprocess.DEVNULL)
+    oom = []
+    def guard():                              # a compiler that eats all memory would take the runner down
+        while p.poll() is None:
+            free = int(re.search(r"MemAvailable:\s+(\d+)", open("/proc/meminfo").read()).group(1))
+            if free < 900_000: oom.append(1); os.killpg(p.pid, signal.SIGKILL); return
+            time.sleep(0.25)
+    threading.Thread(target=guard, daemon=True).start()
     try:
-        out, _ = p.communicate(timeout=timeout); rc = p.returncode
+        out, _ = p.communicate(timeout=timeout); rc = -98 if oom else p.returncode
     except subprocess.TimeoutExpired:
         os.killpg(p.pid, signal.SIGKILL); out, _ = p.communicate(); rc = -99
     return rc, ANSI.sub("", out.decode("utf-8", "replace"))
@@ -127,8 +134,12 @@ def link_check(port, root):
         elif rc == 0:
             rc, o2 = run([str(w / "out")], 20)
             if rc: out = f"linked, but the empty program exited with {rc}: {o2[-300:]}"
+        flags = [x for x in ("-funsigned-char", "-fgnu89-inline") if rc and x in out and "stub.c" in out]
+        if flags:                             # FTLC wants the same setting in every unit, the empty program included
+            run([FTLC, "-w", "-c", *flags, "-o", str(w / "stub.o"), str(w / "stub.c")], 60)
+            rc, out = run(cmd + [str(w / "stub.o"), "@" + str(w / "args")], 600)
         if rc:
-            bad += 1; first += [f"{lib.name}: {'timeout' if rc == -99 else ''}{e}" for e in (excerpt(out, 3) or [out.strip()[-300:]])]
+            bad += 1; first += [f"{lib.name}: {'timeout ' if rc == -99 else 'out of memory ' if rc == -98 else ''}{e}" for e in (excerpt(out, 3) or [out.strip()[-300:]])]
             with open(OUT / "logs" / f"{port}.link.log", "a") as f: f.write(f"== {lib.name} rc={rc}\n{out[:20000]}\n")
         for o in objs: os.unlink(o)
     return r | {"link": "fail" if bad else "pass", "link_failed_libs": bad, "link_errors": first[:6]}
@@ -177,15 +188,15 @@ for port in Path(a.ports).read_text().split():
         except Exception as e: r |= {"link": "check-error", "link_errors": [repr(e)]}
     else:
         m = re.search(r"building ([a-z0-9-]+):([\w-]+) failed with: (\w+)", out)
-        who, trip, why = m.groups() if m else (port, T, "TIMEOUT" if rc == -99 else "UNKNOWN")
-        if rc == -99:
+        who, trip, why = m.groups() if m else (port, T, "TIMEOUT" if rc == -99 else "OUT_OF_MEMORY" if rc == -98 else "UNKNOWN")
+        if rc in (-99, -98) and not m:
             started = re.findall(r"^(?:Installing|Building) (?:\d+/\d+ )?([a-z0-9-]+)(?:\[[^\]]*\])?:([\w-]+)@", out, re.M)
             if started: who, trip = started[-1]
         logs = build_logs(who, trip)
         main = [f for f in logs if not re.search(r"CMakeCache|ConfigureLog|config\.log|meson-log", f.name)]
         text = "\n".join(f.read_text(errors="replace")[-400000:] for f in main[-3:])
         dl = re.search(DL, out)
-        kind = "timeout" if rc == -99 else "download" if dl else "conflict" if "already installed" in out else "fail"
+        kind = "timeout" if rc == -99 else "memory" if rc == -98 else "download" if dl else "conflict" if "already installed" in out else "fail"
         errs = excerpt(text) or excerpt(out) or out.strip().splitlines()[-4:]
         with open(OUT / "logs" / f"{who}.{trip}.log", "w") as f:
             f.write(out[-15000:] + "\n\n===== build logs =====\n" + "\n".join(f"--- {l.name}\n{l.read_text(errors='replace')[-25000:]}" for l in main[-3:] + [x for x in logs if x not in main][-1:]))

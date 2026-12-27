@@ -5,7 +5,7 @@ on:
     paths: ['ftlc-vcpkg/**', '.github/workflows/ftlc-vcpkg.yml']
 permissions:
   contents: read
-concurrency: {group: ftlc-vcpkg, cancel-in-progress: true}
+concurrency: {group: "ftlc-vcpkg-${{ github.sha }}"}
 defaults:
   run: {shell: bash}
 env:
@@ -40,7 +40,7 @@ jobs:
         run: |
           python3 - <<'P' >> $GITHUB_OUTPUT
           import json, os
-          c = json.load(open('ftlc-vcpkg/config.json')); ports = open('ftlc-vcpkg/ports.txt').read().split()
+          c = json.load(open('ftlc-vcpkg/config.json')); ports = open('ftlc-vcpkg/' + c.get('ports', 'ports.txt')).read().split()
           os.makedirs('shards')
           for k in ('top', 'rest'):
               sel = ports[slice(*c[k])]; n = min(c[k + '_shards'], len(sel))
@@ -65,7 +65,7 @@ jobs:
         run: |
           python3 - <<'P'
           import glob, json
-          k = {}
+          k = json.load(open('ftlc-vcpkg/known.json'))
           for f in glob.glob('art/result-top-*/failed.json'): k.update(json.load(open(f)))
           json.dump(k, open('known.json', 'w'))
           P
@@ -99,7 +99,8 @@ jobs:
           import glob, json
           bad = set()
           for f in glob.glob('art/result-*/failed.json'):
-              bad |= {k.split(':')[0] for k, v in json.load(open(f)).items() if v in ('fail', 'timeout') and k.endswith('-ftlc')}
+              bad |= {k.split(':')[0] for k, v in json.load(open(f)).items() if v in ('fail', 'timeout', 'memory') and k.endswith('-ftlc')}
+          bad -= {k.split(':')[0] for k in json.load(open('ftlc-vcpkg/known.json'))}
           order = [p for p in open('ftlc-vcpkg/ports.txt').read().split() if p in bad]
           print(len(order), 'ports failed with FTLC')
           open('control.txt', 'w').write('\n'.join(order[${{ matrix.shard }}::20]) + '\n')
