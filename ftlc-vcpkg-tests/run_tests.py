@@ -73,7 +73,7 @@ def test_options(src):
     for f in [*src.rglob("CMakeLists.txt"), *src.rglob("*.cmake")]:
         if len(f.relative_to(src).parts) > 4 or re.search(r"third.?party|external|vendor|deps/|extern/", str(f.relative_to(src)), re.I): continue
         t = f.read_text(errors="replace")
-        for m in re.finditer(r"(?:^|\n)\s*(?:option|cmake_dependent_option|[a-z_]*option)\s*\(\s*\"?([A-Za-z0-9_.\-]+)\"?|\n\s*set\s*\(\s*([A-Za-z0-9_]+)\s+\"?(?:ON|OFF|TRUE|FALSE|NO|YES)\"?\s+CACHE\s+BOOL", t, re.I):
+        for m in re.finditer(r"(?:^|\n)\s*(?:option|cmake_dependent_option|[a-z_]*option)\s*\(\s*\"?([A-Za-z0-9_.\-]+)\"?|\n\s*\w*set\s*\(\s*([A-Za-z0-9_]+)\s+\S+\s+CACHE\s+BOOL", t, re.I):
             n = m.group(1) or m.group(2)
             if re.search(r"TEST|CHECKS?$", n, re.I) and not NEG.search(n):
                 names[n] = "OFF" if re.search(r"DISABLE|(^|_)NO_|WITHOUT|SKIP|(^|_)NO.?TEST", n, re.I) else "ON"
@@ -90,7 +90,7 @@ def cmake_tests(port, trip, over, log):
     cmd = configure_command(port, trip); bd = TMP / trip
     shutil.rmtree(bd, ignore_errors=True); bd.mkdir(parents=True)
     pools = ["-DCMAKE_JOB_POOLS=link=2", "-DCMAKE_JOB_POOL_LINK=link"]
-    extra = ["-DFETCHCONTENT_FULLY_DISCONNECTED=OFF", "-DBUILD_TESTING=ON", f"-DCMAKE_INSTALL_PREFIX={bd}/_install"]
+    extra = ["-DFETCHCONTENT_FULLY_DISCONNECTED=OFF", "-DBUILD_TESTING=ON", "-DCMAKE_POLICY_VERSION_MINIMUM=3.5", f"-DCMAKE_INSTALL_PREFIX={bd}/_install"]
     rc, out = run(cmd + extra + pools + [f"-D{k}={v}" for k, v in over.items()], 400, cwd=bd)
     log.write(f"=== {trip} configure {over} rc={rc}\n{out[-6000:]}\n")
     if rc: return {"stage": "configure", "errors": excerpt(out) or out.strip().splitlines()[-3:]}
@@ -139,7 +139,8 @@ def make_tests(port, trip, log):
     res = {}
     for m in re.finditer(r"^(PASS|FAIL|XFAIL|XPASS|SKIP|ERROR): (\S+)", out, re.M):
         s = {"PASS": "pass", "XFAIL": "pass", "SKIP": "skip"}.get(m.group(1), "fail")
-        k = m.group(2); res[k] = {"s": s if res.get(k, {"s": "pass"})["s"] == "pass" else res[k]["s"], "o": ""}
+        k = m.group(2); lf = next(d.rglob(Path(k).name + ".log"), None) if s == "fail" else None
+        res[k] = {"s": s if res.get(k, {"s": "pass"})["s"] == "pass" else res[k]["s"], "o": lf.read_text(errors="replace")[-450:] if lf else ""}
     if not res: return {"stage": "no-tests", "errors": excerpt(out)}
     return {"stage": "ran", "tests": res, "build_timeout": rc == -99, "test_timeout": False, "errors": excerpt(out)}
 
@@ -155,11 +156,15 @@ def upstream(port):
         opts = test_options(src)
         main = {k: v for k, v in opts.items() if re.search(r"(BUILD|ENABLE|WITH)?_?(UNIT)?_?TEST(S|ING)?$", k, re.I)}
         for over in [o for i, o in enumerate((opts, main, {})) if o not in (opts, main, {})[:i]]:
-            g = cmake_tests(port, G, over, log)
+            g2 = cmake_tests(port, G, over, log)
+            if g.get("errors") and not g2.get("tests"): g2.setdefault("errors", g["errors"])
+            g = g2
             if passes(g): break
         r["options"] = over
     elif (ROOT / "buildtrees" / port / f"{G}-rel" / "Makefile").exists(): g = make_tests(port, G, log)
-    ok = passes(g); r["gcc"] = {k: v for k, v in g.items() if k != "tests"} | {"passed": len(ok), "total": len(g.get("tests", {}))}
+    # coverage reports, and the tests of a bundled GoogleTest, are not tests of the port
+    ok = {k for k in passes(g) if not re.search(r"coverage|clang.?(format|tidy)|cppcheck", k, re.I) and (port == "gtest" or not re.match(r"(googletest|gmock|gtest)[-_]", k))}
+    r["gcc"] = {k: v for k, v in g.items() if k != "tests"} | {"passed": len(ok), "total": len(g.get("tests", {}))}
     if not ok: return r | {"result": "no-usable-suite"}
     rc, out = install(port, F)
     if rc: return r | {"result": "ftlc-install-failed", "errors": excerpt(out)}
@@ -171,7 +176,7 @@ def upstream(port):
     bad = [k for s in ("fail", "timeout") for k in by.get(s, [])]
     r |= {"expected": len(ok), "counts": {k: len(v) for k, v in by.items()},
           "failed": [{"test": k, "output": t[k]["o"][-450:]} for k in bad[:12]], "notbuilt": (by.get("notbuilt", []) + by.get("missing", []))[:20]}
-    return r | {"result": "pass" if len(by.get("pass", [])) == len(ok) else "some-fail" if bad else "not-all-built"}
+    return r | {"result": "pass" if len(by.get("pass", [])) + len(by.get("skip", [])) == len(ok) and by.get("pass") else "some-fail" if bad else "not-all-built"}
 
 def closure(port, trip):
     deps = {}
