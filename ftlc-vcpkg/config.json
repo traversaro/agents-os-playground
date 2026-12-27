@@ -1,1 +1,1 @@
-{"ports": "rerun.txt", "top": [0, null], "top_shards": 1, "rest": [0, 0], "rest_shards": 1, "control_shards": 1}
+{"ports": "ports.txt", "top": [0, 200], "top_shards": 10, "rest": [200, null], "rest_shards": 20, "control_shards": 20}

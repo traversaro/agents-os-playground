@@ -1,5 +1,0 @@
-soxr
-libbson
-cppgraphqlgen
-dacap-clip
-dimcli
