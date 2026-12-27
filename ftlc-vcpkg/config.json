@@ -1,1 +1,1 @@
-{"top": [0, 24], "top_shards": 4, "rest": [0, 0], "rest_shards": 1}
+{"top": [0, 200], "top_shards": 10, "rest": [200, null], "rest_shards": 20}

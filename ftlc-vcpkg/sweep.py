@@ -23,7 +23,7 @@ HERE = Path(__file__).resolve().parent
 OUT = Path(a.out); (OUT / "logs").mkdir(parents=True, exist_ok=True)
 start = time.time()
 failed = {}                                   # "port:triplet" -> outcome
-if a.known: failed.update(json.load(open(a.known)))
+if a.known: failed.update({k: v for k, v in json.load(open(a.known)).items() if v in ("fail", "timeout")})
 ANSI = re.compile(r"\x1b\[[0-9;]*m")
 
 def run(cmd, timeout, cwd=None):
@@ -44,10 +44,16 @@ ERR = re.compile(r"(ftlc: error|(?<![\w-])error[: ]|undefined reference|internal
                  r"|CMake Error|configure: error|not found|FAILED:|fatal)", re.I)
 NOISE = re.compile(r"(-Werror|error\.[ch]|errors?\.o|strerror|No error|0 error|checking )", re.I)
 
+PROBE = re.compile(r"CMakeScratch|TryCompile|CMakeFiles/CMakeTmp|conftest|meson-private|testfile\\.c")
+GENERIC = re.compile(r"vcpkg_execute_|vcpkg_configure_|Error code: |Command failed|-Werror=|--no-tests=error|=error instead")
+
 def excerpt(text, n=6):
     """The most telling lines: compiler diagnostics first, then configure/CMake errors."""
     ls = [l.strip()[:300] for l in text.splitlines()]
-    best = [l for l in ls if re.search(r"(^|: )(fatal )?error: ", l) or l.startswith("ftlc: ")]
+    ls = [l for l in ls if "warning:" not in l and not GENERIC.search(l)]
+    best = [l for l in ls if re.search(r"(^|: )(fatal |internal compiler )?error: ", l) and not PROBE.search(l)]
+    for i, l in enumerate(ls):
+        if "CMake Error" in l: best.append(" ".join([l] + [x for x in ls[i+1:i+5] if x])[:300])
     if not best: best = [l for l in ls if ERR.search(l) and not NOISE.search(l)]
     return list(dict.fromkeys(best))[:n]
 
@@ -72,7 +78,7 @@ def link_check(port, root):
     info = root / "vcpkg" / "info"
     lists = [f for f in info.glob(f"{port}_*_{T}.list")]
     files = [l.strip() for f in lists for l in f.read_text().splitlines() if not l.endswith("/")]
-    libs = [root / f for f in files if f.endswith(".a") and "/debug/" not in f]
+    libs = list(dict.fromkeys((root / f).resolve() for f in files if f.endswith(".a") and "/debug/" not in f))
     progs = [f for f in files if (root / f).is_file() and not (root / f).is_symlink()
              and os.access(root / f, os.X_OK) and (root / f).open("rb").read(4) == b"\x7fELF"]
     r = {"libs": len(libs), "programs": len(progs)}
@@ -80,7 +86,7 @@ def link_check(port, root):
     if not IS_FTLC: return r | {"link": "not-checked"}
     w = Path("/tmp/link"); shutil.rmtree(w, ignore_errors=True); w.mkdir()
     (w / "stub.c").write_text("int main(void) { return 0; }\n")
-    others = [str(x) for x in (root / T / "lib").rglob("*.a") if x not in set(libs)]
+    others = list(dict.fromkeys(str(x.resolve()) for x in (root / T / "lib").rglob("*.a") if x.resolve() not in set(libs)))
     bad, first, foreign = 0, [], 0
     for lib in libs:
         objs = []
@@ -107,7 +113,7 @@ def prune():
     shutil.rmtree(ROOT / "packages", ignore_errors=True)
     bt = ROOT / "buildtrees"
     subprocess.run(f"rm -rf {bt}/*/x64-linux-rel {bt}/*/x64-linux-dbg; "
-                   f"find {bt} -type f \\( -name '*.o' -o -name '*.a' -o -name '*.so*' -o \( -size +20M ! -name '*.h*' \) \\) -delete; "
+                   f"find {bt} -type f \\( -name '*.o' -o -name '*.a' -o -name '*.so*' -o \\( -size +20M ! -name '*.h*' \\) \\) -delete; "
                    f"find {bt} -type d -name .git -prune -exec rm -rf {{}} +", shell=True, stderr=subprocess.DEVNULL)
     if shutil.disk_usage("/opt/sweep").free < 12e9: shutil.rmtree(ROOT / "downloads" / "temp", ignore_errors=True); \
         subprocess.run(f"find {ROOT}/downloads -maxdepth 1 -type f -delete", shell=True)
@@ -136,6 +142,9 @@ for port in Path(a.ports).read_text().split():
     if rc and re.search(r"files? (are|is) already installed|conflict with files", out):
         root = Path("/opt/sweep/installed-alt"); shutil.rmtree(root, ignore_errors=True)
         rc, out = vcpkg(port, root, timeout=limit)
+    DL = r"(Download failed|failed to download|error: curl|Failed to download|HTTP 40\d|status code (4|5)\d\d|error: https?://)"
+    if rc and rc != -99 and re.search(DL, out):
+        time.sleep(20); rc, out = vcpkg(port, root, timeout=limit)
     r = {"port": port, "seconds": round(time.time() - t0, 1)}
     if rc == 0:
         r["outcome"] = "pass"
@@ -149,7 +158,7 @@ for port in Path(a.ports).read_text().split():
             if started: who, trip = started[-1]
         logs = build_logs(who, trip)
         text = "\n".join(f.read_text(errors="replace")[-400000:] for f in logs[-3:])
-        dl = re.search(r"(Download failed|failed to download|error: curl|Failed to download|HTTP 40\d|status code (4|5)\d\d|error: https?://)", out)
+        dl = re.search(DL, out)
         kind = "timeout" if rc == -99 else "download" if dl else "conflict" if "already installed" in out else "fail"
         errs = excerpt(text) or excerpt(out) or out.strip().splitlines()[-4:]
         with open(OUT / "logs" / f"{who}.{trip}.log", "w") as f:

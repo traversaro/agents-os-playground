@@ -80,3 +80,31 @@ jobs:
     timeout-minutes: 355
     strategy: {fail-fast: false, matrix: {shard: '${{ fromJSON(needs.ftlc.outputs.rest) }}'}}
     steps: *steps
+  control:
+    needs: [ftlc, top, rest]
+    if: ${{ !cancelled() && needs.ftlc.result == 'success' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 355
+    strategy: {fail-fast: false, matrix: {shard: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19]}}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: {persist-credentials: false}
+      - uses: actions/download-artifact@v4
+        with: {path: art}
+      - name: Setup
+        run: ftlc-vcpkg/setup.sh
+      - name: Build the ports that failed with FTLC with GCC
+        run: |
+          python3 - <<'P'
+          import glob, json
+          bad = set()
+          for f in glob.glob('art/result-*/failed.json'):
+              bad |= {k.split(':')[0] for k, v in json.load(open(f)).items() if v in ('fail', 'timeout') and k.endswith('-ftlc')}
+          order = [p for p in open('ftlc-vcpkg/ports.txt').read().split() if p in bad]
+          print(len(order), 'ports failed with FTLC')
+          open('control.txt', 'w').write('\n'.join(order[${{ matrix.shard }}::20]) + '\n')
+          P
+          python3 ftlc-vcpkg/sweep.py x64-linux-gccrel control.txt out --budget 17400
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: {name: 'control-${{ matrix.shard }}', path: out}
