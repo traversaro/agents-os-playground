@@ -1,0 +1,9 @@
+src/
+lzcc
+runtime/
+*.so
+b1
+b2
+b3
+.pixi/
+pixi.lock

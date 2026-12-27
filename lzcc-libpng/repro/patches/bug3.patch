@@ -1,0 +1,13 @@
+diff --git a/src/arch/x64/codegen.cpp b/src/arch/x64/codegen.cpp
+index 6bb0da4..ceddde1 100644
+--- a/src/arch/x64/codegen.cpp
++++ b/src/arch/x64/codegen.cpp
+@@ -1693,7 +1693,7 @@ class FuncGen : public FuncAlloc<FuncGen> {
+                 case Op::Call:
+                 case Op::Syscall:
+                 case Op::MemCopy: m |= rcx | rdx | (owns_r11(i) ? r11 : 0); break;
+-                case Op::Switch: m |= r11; break;
++                case Op::Switch: m |= r11 | (Ftl::pic ? RegMask{1} << R10 : 0); break;  // a PIC jump table needs two
+                 case Op::VOp:
+                     if (i->imm & vop_strcmp) {
+                         u32 r = i->ty == Ty::V128 ? 1u << XMM0 : rcx;

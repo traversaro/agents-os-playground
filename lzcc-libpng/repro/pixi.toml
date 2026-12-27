@@ -1,0 +1,20 @@
+# Reproducers for three lzcc bugs. `pixi run bug1`, `bug2`, `bug3`: the first run builds lzcc from source (about 4 minutes).
+[workspace]
+name = "lzcc-repro"
+channels = ["conda-forge"]
+platforms = ["linux-64"]
+
+[dependencies]
+gcc = "16.*"
+gxx = "16.*"
+git = "*"
+
+[activation.env]
+LZCC_LINKER = "gcc"
+LZCC_RUNTIME_DIR = "$PIXI_PROJECT_ROOT/runtime"
+
+[tasks]
+lzcc = { cmd = "bash build-lzcc.sh", outputs = ["lzcc"] }
+bug1 = { cmd = "gcc -shared -fPIC lib1.c -o lib1.so && ./lzcc bug1.c ./lib1.so -o b1 && ./b1", depends-on = ["lzcc"] }
+bug2 = { cmd = "./lzcc -shared -fPIC bug2.c -o lib2.so && gcc main2.c ./lib2.so -Wl,-rpath-link,runtime -o b2 && ./b2", depends-on = ["lzcc"] }
+bug3 = { cmd = "./lzcc -shared -fPIC bug3.c -o lib3.so && gcc main3.c ./lib3.so -Wl,-rpath-link,runtime -o b3 && ./b3", depends-on = ["lzcc"] }
