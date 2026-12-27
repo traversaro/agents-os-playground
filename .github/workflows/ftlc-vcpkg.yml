@@ -18,6 +18,7 @@ jobs:
     outputs:
       top: ${{ steps.plan.outputs.top }}
       rest: ${{ steps.plan.outputs.rest }}
+      control: ${{ steps.plan.outputs.control }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: {persist-credentials: false}
@@ -33,7 +34,7 @@ jobs:
           build/stage0 $F -Isrc -Ibuild/gen src/unity.cpp -static -o build/stage1
           build/stage1 $F -Isrc -Ibuild/gen src/unity.cpp -static -o ../dist/ftlc
           ../dist/ftlc --version; sha256sum ../dist/ftlc build/stage1; grep x64-linux checksums.txt
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with: {name: ftlc, path: dist}
       - id: plan
         name: Split the ports into shards
@@ -46,8 +47,9 @@ jobs:
               sel = ports[slice(*c[k])]; n = min(c[k + '_shards'], len(sel))
               for i in range(n): open(f'shards/{k}-{i}.txt', 'w').write('\n'.join(sel[i::n]) + '\n')
               print(f'{k}={json.dumps(list(range(n)))}')
+          print(f"control={json.dumps(list(range(c['control_shards'])))}")
           P
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with: {name: shards, path: shards}
   top:
     needs: ftlc
@@ -57,7 +59,7 @@ jobs:
     steps: &steps
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: {persist-credentials: false}
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with: {path: art}
       - name: Setup
         run: FTLC_DIST=$PWD/art/ftlc ftlc-vcpkg/setup.sh
@@ -70,7 +72,7 @@ jobs:
           json.dump(k, open('known.json', 'w'))
           P
           python3 ftlc-vcpkg/sweep.py x64-linux-ftlc art/shards/${{ github.job }}-${{ matrix.shard }}.txt out --known known.json --budget 17400
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with: {name: 'result-${{ github.job }}-${{ matrix.shard }}', path: out}
   rest:
@@ -85,11 +87,11 @@ jobs:
     if: ${{ !cancelled() && needs.ftlc.result == 'success' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 355
-    strategy: {fail-fast: false, matrix: {shard: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19]}}
+    strategy: {fail-fast: false, matrix: {shard: '${{ fromJSON(needs.ftlc.outputs.control) }}'}}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: {persist-credentials: false}
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with: {path: art}
       - name: Setup
         run: ftlc-vcpkg/setup.sh
@@ -103,9 +105,9 @@ jobs:
           bad -= {k.split(':')[0] for k in json.load(open('ftlc-vcpkg/known.json'))}
           order = [p for p in open('ftlc-vcpkg/ports.txt').read().split() if p in bad]
           print(len(order), 'ports failed with FTLC')
-          open('control.txt', 'w').write('\n'.join(order[${{ matrix.shard }}::20]) + '\n')
+          open('control.txt', 'w').write('\n'.join(order[${{ matrix.shard }}::${{ strategy.job-total }}]) + '\n')
           P
           python3 ftlc-vcpkg/sweep.py x64-linux-gccrel control.txt out --budget 17400
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with: {name: 'control-${{ matrix.shard }}', path: out}

@@ -33,14 +33,17 @@ def run(cmd, timeout, cwd=None):
     def guard():                              # a compiler that eats all memory would take the runner down
         while p.poll() is None:
             free = int(re.search(r"MemAvailable:\s+(\d+)", open("/proc/meminfo").read()).group(1))
-            if free < 900_000: oom.append(1); os.killpg(p.pid, signal.SIGKILL); return
+            if free < 2_500_000:
+                top = subprocess.run("ps -eo rss,args --sort=-rss | head -4 | cut -c1-400", shell=True, capture_output=True, text=True).stdout
+                oom.append(top); os.killpg(p.pid, signal.SIGKILL); subprocess.run(["pkill", "-9", "-f", "ftlc/bin/ftlc"])
+                print("out of memory:", top, flush=True); return
             time.sleep(0.25)
     threading.Thread(target=guard, daemon=True).start()
     try:
         out, _ = p.communicate(timeout=timeout); rc = -98 if oom else p.returncode
     except subprocess.TimeoutExpired:
         os.killpg(p.pid, signal.SIGKILL); out, _ = p.communicate(); rc = -99
-    return rc, ANSI.sub("", out.decode("utf-8", "replace"))
+    return rc, ANSI.sub("", out.decode("utf-8", "replace")) + ("\nerror: out of memory, largest processes (kB): " + " / ".join(oom[0].splitlines()[1:3]) if oom else "")
 
 def vcpkg(port, root, *extra, timeout):
     return run([str(ROOT / "vcpkg"), "install", f"{port}:{T}", f"--host-triplet=x64-linux",
@@ -197,7 +200,7 @@ for port in Path(a.ports).read_text().split():
         text = "\n".join(f.read_text(errors="replace")[-400000:] for f in main[-3:])
         dl = re.search(DL, out)
         kind = "timeout" if rc == -99 else "memory" if rc == -98 else "download" if dl else "conflict" if "already installed" in out else "fail"
-        errs = excerpt(text) or excerpt(out) or out.strip().splitlines()[-4:]
+        errs = [l for l in out.splitlines() if "error: out of memory" in l][:1] or excerpt(text) or excerpt(out) or out.strip().splitlines()[-4:]
         with open(OUT / "logs" / f"{who}.{trip}.log", "w") as f:
             f.write(out[-15000:] + "\n\n===== build logs =====\n" + "\n".join(f"--- {l.name}\n{l.read_text(errors='replace')[-25000:]}" for l in main[-3:] + [x for x in logs if x not in main][-1:]))
         failed[f"{who}:{trip}"] = kind
