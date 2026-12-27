@@ -1,0 +1,4 @@
+#include <llhttp.h>
+#include "check.h"
+static int u(llhttp_t* p, const char* a, size_t n) { printf("url %.*s\n", (int)n, a); return 0; } static int hf(llhttp_t* p, const char* a, size_t n) { printf("h %.*s\n", (int)n, a); return 0; } static int bd(llhttp_t* p, const char* a, size_t n) { printf("body %.*s\n", (int)n, a); return 0; }
+int main(void) { llhttp_settings_t s; llhttp_settings_init(&s); s.on_url = u; s.on_header_field = hf; s.on_body = bd; llhttp_t p; llhttp_init(&p, HTTP_REQUEST, &s); const char* r = "POST /x?y=1 HTTP/1.1\r\nHost: a\r\nTransfer-Encoding: chunked\r\n\r\n5\r\nhello\r\n0\r\n\r\n"; CHECK(llhttp_execute(&p, r, strlen(r)) == HPE_OK); CHECK(p.method == HTTP_POST && p.http_minor == 1); llhttp_init(&p, HTTP_REQUEST, &s); CHECK(llhttp_execute(&p, "BAD\r\n", 5) != HPE_OK); puts(llhttp_errno_name(llhttp_get_errno(&p))); }

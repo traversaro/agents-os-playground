@@ -1,0 +1,3 @@
+#include <uriparser/Uri.h>
+#include "check.h"
+int main(void) { UriUriA u, r, b; const char* e; CHECK(!uriParseSingleUriA(&u, "http://user@host.org:8080/a/./b/../c%20d?q=1&r=2#frag", &e)); printf("%.*s %.*s %.*s\n", (int)(u.hostText.afterLast - u.hostText.first), u.hostText.first, (int)(u.portText.afterLast - u.portText.first), u.portText.first, (int)(u.query.afterLast - u.query.first), u.query.first); CHECK(!uriNormalizeSyntaxA(&u)); char s[200]; CHECK(!uriToStringA(s, &u, 200, 0)); puts(s); CHECK(!uriParseSingleUriA(&r, "../x/y?z", &e) && !uriParseSingleUriA(&b, "http://h/p/q/r", &e)); UriUriA o; CHECK(!uriAddBaseUriA(&o, &r, &b)); CHECK(!uriToStringA(s, &o, 200, 0)); puts(s); CHECK(uriParseSingleUriA(&r, "http://[::zz]/", &e)); }

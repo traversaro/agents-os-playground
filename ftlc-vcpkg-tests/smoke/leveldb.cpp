@@ -1,0 +1,4 @@
+#include <leveldb/db.h>
+#include <leveldb/write_batch.h>
+#include "check.h"
+int main() { leveldb::DestroyDB("ldb", {}); leveldb::DB* d; leveldb::Options o; o.create_if_missing = true; o.write_buffer_size = 1 << 16; auto s = leveldb::DB::Open(o, "ldb", &d); if (!s.ok()) { puts(s.ToString().c_str()); return 1; } char k[20]; for (int i = 0; i < 5000; i++) { sprintf(k, "k%05d", i * 7919 % 5000); CHECK(d->Put({}, k, std::string(50, 'a' + i % 26)).ok()); } leveldb::WriteBatch b; b.Delete("k00010"); b.Put("zz", "end"); CHECK(d->Write({}, &b).ok()); d->CompactRange(0, 0); delete d; o.create_if_missing = false; CHECK(leveldb::DB::Open(o, "ldb", &d).ok()); auto* it = d->NewIterator({}); int n = 0; std::string last; for (it->SeekToFirst(); it->Valid(); it->Next()) { CHECK(it->key().ToString() > last); last = it->key().ToString(); n++; } delete it; std::string v; CHECK(d->Get({}, "k00010", &v).IsNotFound()); printf("%d %s\n", n, last.c_str()); delete d; }

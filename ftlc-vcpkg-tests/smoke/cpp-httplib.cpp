@@ -1,0 +1,3 @@
+#include <httplib.h>
+#include "check.h"
+int main() { httplib::Server s; s.Get("/hi", [](const httplib::Request& q, httplib::Response& r) { r.set_content("hello " + q.get_param_value("n"), "text/plain"); }); s.Post("/e", [](const httplib::Request& q, httplib::Response& r) { r.set_content(q.body, "text/plain"); }); int p = s.bind_to_any_port("127.0.0.1"); std::thread t([&] { s.listen_after_bind(); }); s.wait_until_ready(); { httplib::Client c("127.0.0.1", p); auto r = c.Get("/hi?n=bob"); CHECK(r && r->status == 200); puts(r->body.c_str()); std::string b(100000, 'z'); auto e = c.Post("/e", b, "text/plain"); CHECK(e && e->body == b); CHECK(c.Get("/none")->status == 404); } s.stop(); t.join(); }

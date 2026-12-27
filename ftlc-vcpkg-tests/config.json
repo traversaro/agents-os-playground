@@ -1,1 +1,1 @@
-{"mode": "upstream", "ports": "upstream.txt", "limit": null, "shards": 20}
+{"mode": "smoke", "ports": "smoke.txt", "limit": null, "shards": 4}

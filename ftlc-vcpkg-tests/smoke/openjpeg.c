@@ -1,0 +1,7 @@
+#include <openjpeg-2.5/openjpeg.h>
+#include "check.h"
+int main(void) { opj_cparameters_t p; opj_set_default_encoder_parameters(&p); p.tcp_numlayers = 1; p.tcp_rates[0] = 0; p.cp_disto_alloc = 1; p.numresolution = 4; enum { W = 64, H = 48 }; static int ref[3][W * H];
+  opj_image_cmptparm_t c[3]; memset(c, 0, sizeof c); for (int i = 0; i < 3; i++) { c[i].dx = c[i].dy = 1; c[i].w = W; c[i].h = H; c[i].prec = 8; } opj_image_t* m = opj_image_create(3, c, OPJ_CLRSPC_SRGB); m->x1 = W; m->y1 = H; for (int k = 0; k < 3; k++) for (int i = 0; i < W * H; i++) ref[k][i] = m->comps[k].data[i] = (i * 7 + k * 31 + i / W * 5) & 255;
+  opj_codec_t* e = opj_create_compress(OPJ_CODEC_JP2); CHECK(opj_setup_encoder(e, &p, m)); opj_stream_t* s = opj_stream_create_default_file_stream("t.jp2", OPJ_FALSE); CHECK(s && opj_start_compress(e, m, s) && opj_encode(e, s) && opj_end_compress(e, s)); opj_stream_destroy(s); opj_destroy_codec(e);
+  opj_dparameters_t q; opj_set_default_decoder_parameters(&q); opj_codec_t* d = opj_create_decompress(OPJ_CODEC_JP2); CHECK(opj_setup_decoder(d, &q)); s = opj_stream_create_default_file_stream("t.jp2", OPJ_TRUE); opj_image_t* r = 0; CHECK(opj_read_header(s, d, &r) && opj_decode(d, s, r) && opj_end_decompress(d, s));
+  CHECK(r->numcomps == 3 && r->comps[0].w == W); for (int k = 0; k < 3; k++) CHECK(!memcmp(r->comps[k].data, ref[k], W * H * 4)); printf("lossless %s\n", opj_version()); }

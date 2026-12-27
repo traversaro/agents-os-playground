@@ -25,6 +25,13 @@ BUILD_TIMEOUT, TEST_TIMEOUT = 700, 400
 start = time.time()
 ANSI = re.compile(r"\x1b\[[0-9;]*m")
 
+def kill_all(p):
+    """ninja and ctest put their children in process groups of their own, so killing one group is not enough."""
+    try: os.killpg(p.pid, signal.SIGKILL)
+    except ProcessLookupError: pass
+    for x in ("ninja", "ctest", "make", "cc1", "cc1plus", "ld", "lto1", "ftlc"): subprocess.run(["pkill", "-9", "-x", x])
+    subprocess.run(["pkill", "-9", "-f", "^/opt/sweep/t/"])
+
 def run(cmd, timeout, cwd=None, env=None):
     p = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, cwd=cwd, start_new_session=True,
                          stdin=subprocess.DEVNULL, env={**os.environ, **(env or {})})
@@ -33,12 +40,12 @@ def run(cmd, timeout, cwd=None, env=None):
         while p.poll() is None:
             free = int(re.search(r"MemAvailable:\s+(\d+)", open("/proc/meminfo").read()).group(1))
             if free < 2_000_000:
-                oom.append(1); os.killpg(p.pid, signal.SIGKILL); subprocess.run(["pkill", "-9", "-f", "ftlc/bin/ftlc"]); return
+                oom.append(1); kill_all(p); return
             time.sleep(0.25)
     threading.Thread(target=guard, daemon=True).start()
     try: out, _ = p.communicate(timeout=timeout); rc = -98 if oom else p.returncode
     except subprocess.TimeoutExpired:
-        os.killpg(p.pid, signal.SIGKILL)
+        kill_all(p)
         try: out, _ = p.communicate(timeout=20)
         except subprocess.TimeoutExpired: out = b""
         rc = -99
@@ -72,6 +79,7 @@ def test_options(src):
     names = {}
     for f in [*src.rglob("CMakeLists.txt"), *src.rglob("*.cmake")]:
         if len(f.relative_to(src).parts) > 4 or re.search(r"third.?party|external|vendor|deps/|extern/", str(f.relative_to(src)), re.I): continue
+        if not f.is_file(): continue
         t = f.read_text(errors="replace")
         for m in re.finditer(r"(?:^|\n)\s*(?:option|cmake_dependent_option|[a-z_]*option)\s*\(\s*\"?([A-Za-z0-9_.\-]+)\"?|\n\s*\w*set\s*\(\s*([A-Za-z0-9_]+)\s+\S+\s+CACHE\s+BOOL", t, re.I):
             n = m.group(1) or m.group(2)
@@ -149,7 +157,7 @@ def passes(r): return {k for k, v in r.get("tests", {}).items() if v["s"] == "pa
 def upstream(port):
     log = open(OUT / "logs" / f"{port}.log", "w"); r = {"port": port}
     rc, out = install(port, G)
-    if rc: return r | {"result": "gcc-install-failed", "errors": excerpt(out)}
+    if rc: return r | {"result": "gcc-install-failed", "errors": excerpt(out) or [f"exit {rc}: {out[-300:]}"]}
     cmd = configure_command(port, G); over, g = {}, {"stage": "no-tests"}
     if cmd:
         src = Path(next(x for x in cmd[1:] if x.startswith("/")))
@@ -207,7 +215,9 @@ def smoke(port):
         rc, out = install(port, trip); w = "gcc" if trip == G else "ftlc"
         if rc: return r | {"result": w + "-install-failed", "errors": excerpt(out)}
         libs = [x for d in closure(port, trip) for x in archives(d, trip) if not re.search(r"_main[d]?\.a$|gmock_main", x)]
-        inc = ["-I", f"{INST}/{trip}/include"]; exe = str(TMP / f"smoke-{trip}")
+        inc = ["-I", f"{INST}/{trip}/include"]; mi = re.search(r"^// include: (\S+)$", text, re.M)
+        if mi: inc += ["-I", f"{INST}/{trip}/include/{mi.group(1)}"]
+        exe = str(TMP / f"smoke-{trip}")
         std = [] if src.suffix == ".c" or any(x.startswith("-std") for x in flags) else ["-std=c++20"]
         cc = ([FTLC] if trip == F else ["gcc" if src.suffix == ".c" else "g++"]) + ["-O2", "-w", *std, *flags, *inc]
         rc, out = run([*cc, "-c", str(src), "-o", exe + ".o"], 300)

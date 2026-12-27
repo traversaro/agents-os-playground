@@ -1,0 +1,3 @@
+#include <libdeflate.h>
+#include "check.h"
+int main(void) { size_t n = 200000, m; unsigned char *a = malloc(n), *c = malloc(n * 2), *d = malloc(n); fill(a, n); for (int l = 0; l <= 12; l += 3) { struct libdeflate_compressor* k = libdeflate_alloc_compressor(l); size_t z = libdeflate_gzip_compress(k, a, n, c, n * 2); CHECK(z); struct libdeflate_decompressor* x = libdeflate_alloc_decompressor(); CHECK(!libdeflate_gzip_decompress(x, c, z, d, n, &m) && m == n && !memcmp(a, d, n)); printf("%d %zu %08x\n", l, z, fnv(c, z)); c[z / 2] ^= 1; CHECK(libdeflate_gzip_decompress(x, c, z, d, n, &m)); } printf("%08x %08x\n", libdeflate_crc32(0, a, n), libdeflate_adler32(1, a, n)); }

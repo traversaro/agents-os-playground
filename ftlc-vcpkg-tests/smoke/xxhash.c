@@ -1,0 +1,3 @@
+#include <xxhash.h>
+#include "check.h"
+int main(void) { static unsigned char b[5000]; fill(b, sizeof b); CHECK(XXH32("", 0, 0) == 0x02CC5D05u && XXH64("", 0, 0) == 0xEF46DB3751D8E999ull && XXH3_64bits("", 0) == 0x2D06800538D394C2ull); int z[] = {1, 15, 100, 240, 241, 1024, 5000}; for (int i = 0; i < 7; i++) { XXH3_state_t* s = XXH3_createState(); XXH3_64bits_reset(s); for (int j = 0; j < z[i]; j += 7) XXH3_64bits_update(s, b + j, z[i] - j < 7 ? z[i] - j : 7); CHECK(XXH3_64bits_digest(s) == XXH3_64bits(b, z[i])); XXH128_hash_t h = XXH3_128bits(b, z[i]); printf("%d %016llx %016llx%016llx\n", z[i], (unsigned long long)XXH3_64bits(b, z[i]), (unsigned long long)h.high64, (unsigned long long)h.low64); } }

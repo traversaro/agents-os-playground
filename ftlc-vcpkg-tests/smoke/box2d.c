@@ -1,0 +1,3 @@
+#include <box2d/box2d.h>
+#include "check.h"
+int main(void) { b2WorldDef w = b2DefaultWorldDef(); w.gravity = (b2Vec2){0, -10}; b2WorldId W = b2CreateWorld(&w); b2BodyDef g = b2DefaultBodyDef(); b2BodyId G = b2CreateBody(W, &g); b2ShapeDef s = b2DefaultShapeDef(); b2Polygon gb = b2MakeBox(50, 1); b2CreatePolygonShape(G, &s, &gb); b2BodyDef d = b2DefaultBodyDef(); d.type = b2_dynamicBody; d.position = (b2Vec2){0, 8}; b2BodyId B = b2CreateBody(W, &d); b2Polygon bx = b2MakeBox(.5f, .5f); s.density = 1; b2CreatePolygonShape(B, &s, &bx); for (int i = 0; i < 300; i++) b2World_Step(W, 1.f / 60, 4); b2Vec2 p = b2Body_GetPosition(B); CHECK(p.y > 1.45f && p.y < 1.55f); printf("rest %.2f\n", p.y); b2DestroyWorld(W); }

@@ -1,0 +1,3 @@
+#include <lzo/lzo1x.h>
+#include "check.h"
+int main(void) { CHECK(lzo_init() == LZO_E_OK); lzo_uint n = 150000, k, m = n; unsigned char *a = malloc(n), *c = malloc(n + n / 16 + 67), *d = malloc(n), *w = malloc(LZO1X_999_MEM_COMPRESS); fill(a, n); CHECK(lzo1x_1_compress(a, n, c, &k, w) == LZO_E_OK && lzo1x_decompress_safe(c, k, d, &m, 0) == LZO_E_OK && m == n && !memcmp(a, d, n)); printf("%lu %08x\n", (long)k, fnv(c, k)); m = n; CHECK(lzo1x_999_compress(a, n, c, &k, w) == LZO_E_OK && lzo1x_decompress_safe(c, k, d, &m, 0) == LZO_E_OK && !memcmp(a, d, n)); printf("%lu %08x\n", (long)k, fnv(c, k)); }
