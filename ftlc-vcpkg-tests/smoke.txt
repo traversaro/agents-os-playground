@@ -142,7 +142,6 @@ binn
 box2d
 bzip3
 cctz
-chipmunk
 cmark
 cwalk
 easyloggingpp

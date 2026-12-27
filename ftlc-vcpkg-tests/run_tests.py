@@ -67,15 +67,6 @@ def frameworks():
         for p in ("gtest", "doctest"): run([str(ROOT / "vcpkg"), "install", f"{p}:{t}", "--host-triplet=x64-linux",
             f"--overlay-triplets={HERE.parent/'ftlc-vcpkg'/'triplets'}", "--binarysource=clear", "--classic",
             f"--x-install-root={INST}"], 900, cwd=ROOT)
-    one_gtest()
-
-def one_gtest():
-    """FTLC takes the installed copy of a header and the one in the build folder for two headers, and then rejects some
-    GoogleTest classes as redefined. That would hide the results of every port that uses GoogleTest, so make them one."""
-    for n in ("gtest", "gmock"):
-        src = next((ROOT / "buildtrees" / "gtest" / "src").glob(f"*/google{'test' if n == 'gtest' else 'mock'}/include/{n}"), None)
-        dst = INST / F / "include" / n
-        if src and dst.is_dir() and not dst.is_symlink(): shutil.rmtree(dst); dst.symlink_to(src)
 
 def configure_command(port, trip):
     for f in sorted((ROOT / "buildtrees" / port).glob(f"config-{trip}*-out.log")):
@@ -183,7 +174,7 @@ def upstream(port):
     ok = {k for k in passes(g) if not re.search(r"coverage|clang.?(format|tidy)|cppcheck", k, re.I) and (port == "gtest" or not re.match(r"(googletest|gmock|gtest)[-_]", k))}
     r["gcc"] = {k: v for k, v in g.items() if k != "tests"} | {"passed": len(ok), "total": len(g.get("tests", {}))}
     if not ok: return r | {"result": "no-usable-suite"}
-    rc, out = install(port, F); one_gtest()
+    rc, out = install(port, F)
     if rc: return r | {"result": "ftlc-install-failed", "errors": excerpt(out) or [f"exit {rc}: {out[-300:]}"]}
     f = cmake_tests(port, F, over, log) if cmd else make_tests(port, F, log)
     r["ftlc"] = {k: v for k, v in f.items() if k != "tests"}
