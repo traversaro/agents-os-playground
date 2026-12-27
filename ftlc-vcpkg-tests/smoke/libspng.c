@@ -1,0 +1,3 @@
+#include <spng.h>
+#include "check.h"
+int main(void) { enum { W = 33, H = 21 }; unsigned char a[W * H * 4]; fill(a, sizeof a); spng_ctx* e = spng_ctx_new(SPNG_CTX_ENCODER); spng_set_option(e, SPNG_ENCODE_TO_BUFFER, 1); struct spng_ihdr h = {W, H, 8, SPNG_COLOR_TYPE_TRUECOLOR_ALPHA}; spng_set_ihdr(e, &h); CHECK(!spng_encode_image(e, a, sizeof a, SPNG_FMT_PNG, SPNG_ENCODE_FINALIZE)); size_t n; int r; void* p = spng_get_png_buffer(e, &n, &r); CHECK(p && !r); spng_ctx* d = spng_ctx_new(0); spng_set_png_buffer(d, p, n); size_t s; CHECK(!spng_decoded_image_size(d, SPNG_FMT_RGBA8, &s) && s == sizeof a); unsigned char* o = malloc(s); CHECK(!spng_decode_image(d, o, s, SPNG_FMT_RGBA8, 0) && !memcmp(a, o, s)); printf("%s\n", spng_strerror(SPNG_EIDAT_TOO_SHORT)); }

@@ -30,7 +30,7 @@ def kill_all(p):
     try: os.killpg(p.pid, signal.SIGKILL)
     except ProcessLookupError: pass
     for x in ("ninja", "ctest", "make", "cc1", "cc1plus", "ld", "lto1", "ftlc"): subprocess.run(["pkill", "-9", "-x", x])
-    subprocess.run(["pkill", "-9", "-f", "^/opt/sweep/t/"])
+    subprocess.run(["pkill", "-9", "-f", "^/opt/sweep/t/"]); time.sleep(3)
 
 def run(cmd, timeout, cwd=None, env=None):
     p = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, cwd=cwd, start_new_session=True,
@@ -67,6 +67,15 @@ def frameworks():
         for p in ("gtest", "doctest"): run([str(ROOT / "vcpkg"), "install", f"{p}:{t}", "--host-triplet=x64-linux",
             f"--overlay-triplets={HERE.parent/'ftlc-vcpkg'/'triplets'}", "--binarysource=clear", "--classic",
             f"--x-install-root={INST}"], 900, cwd=ROOT)
+    one_gtest()
+
+def one_gtest():
+    """FTLC takes the installed copy of a header and the one in the build folder for two headers, and then rejects some
+    GoogleTest classes as redefined. That would hide the results of every port that uses GoogleTest, so make them one."""
+    for n in ("gtest", "gmock"):
+        src = next((ROOT / "buildtrees" / "gtest" / "src").glob(f"*/google{'test' if n == 'gtest' else 'mock'}/include/{n}"), None)
+        dst = INST / F / "include" / n
+        if src and dst.is_dir() and not dst.is_symlink(): shutil.rmtree(dst); dst.symlink_to(src)
 
 def configure_command(port, trip):
     for f in sorted((ROOT / "buildtrees" / port).glob(f"config-{trip}*-out.log")):
@@ -174,8 +183,8 @@ def upstream(port):
     ok = {k for k in passes(g) if not re.search(r"coverage|clang.?(format|tidy)|cppcheck", k, re.I) and (port == "gtest" or not re.match(r"(googletest|gmock|gtest)[-_]", k))}
     r["gcc"] = {k: v for k, v in g.items() if k != "tests"} | {"passed": len(ok), "total": len(g.get("tests", {}))}
     if not ok: return r | {"result": "no-usable-suite"}
-    rc, out = install(port, F)
-    if rc: return r | {"result": "ftlc-install-failed", "errors": excerpt(out)}
+    rc, out = install(port, F); one_gtest()
+    if rc: return r | {"result": "ftlc-install-failed", "errors": excerpt(out) or [f"exit {rc}: {out[-300:]}"]}
     f = cmake_tests(port, F, over, log) if cmd else make_tests(port, F, log)
     r["ftlc"] = {k: v for k, v in f.items() if k != "tests"}
     if f["stage"] != "ran": return r | {"result": "ftlc-" + f["stage"], "expected": len(ok)}
@@ -216,8 +225,8 @@ def smoke(port):
         if rc: return r | {"result": w + "-install-failed", "errors": excerpt(out)}
         libs = [x for d in closure(port, trip) for x in archives(d, trip) if not re.search(r"_main[d]?\.a$|gmock_main", x)]
         if ms := re.search(r"^// without: (\S+)$", text, re.M): libs = [x for x in libs if not re.search(ms.group(1), x)]
-        inc = ["-I", f"{INST}/{trip}/include"]; mi = re.search(r"^// include: (\S+)$", text, re.M)
-        if mi: inc += ["-I", f"{INST}/{trip}/include/{mi.group(1)}"]
+        inc = ["-I", f"{INST}/{trip}/include"]; 
+        for x in re.findall(r"^// include: (\S+)$", text, re.M): inc += ["-I", f"{INST}/{trip}/include/{x}"]
         exe = str(TMP / f"smoke-{trip}")
         std = [] if src.suffix == ".c" or any(x.startswith("-std") for x in flags) else ["-std=c++20"]
         cc = ([FTLC] if trip == F else ["gcc" if src.suffix == ".c" else "g++"]) + ["-O2", "-w", *std, *flags, *inc]

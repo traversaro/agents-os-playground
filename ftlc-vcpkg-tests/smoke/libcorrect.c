@@ -1,0 +1,3 @@
+#include <correct.h>
+#include "check.h"
+int main(void) { correct_reed_solomon* r = correct_reed_solomon_create(correct_rs_primitive_polynomial_ccsds, 1, 1, 32); unsigned char m[223], e[255], d[223]; fill(m, 223); CHECK(correct_reed_solomon_encode(r, m, 223, e) == 255); for (int i = 0; i < 16; i++) e[i * 15] ^= 0x5a; CHECK(correct_reed_solomon_decode(r, e, 255, d) == 223 && !memcmp(m, d, 223)); correct_convolutional* c = correct_convolutional_create(2, 7, correct_conv_r12_7_polynomial); size_t b = correct_convolutional_encode_len(c, 223); unsigned char* x = calloc(1, b / 8 + 1); correct_convolutional_encode(c, m, 223, x); x[9] ^= 1; x[60] ^= 8; CHECK(correct_convolutional_decode(c, x, b, d) >= 223 && !memcmp(m, d, 223)); puts("ok"); }

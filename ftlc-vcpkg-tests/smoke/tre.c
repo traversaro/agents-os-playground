@@ -1,0 +1,3 @@
+#include <tre/tre.h>
+#include "check.h"
+int main(void) { regex_t r; regmatch_t m[3]; CHECK(!tre_regcomp(&r, "([a-z]+)@([a-z]+)\\.org", REG_EXTENDED)); CHECK(!tre_regexec(&r, "to: bob@site.org!", 3, m, 0)); printf("%d %d %d %d\n", (int)m[1].rm_so, (int)m[1].rm_eo, (int)m[2].rm_so, (int)m[2].rm_eo); CHECK(tre_regexec(&r, "none", 3, m, 0) == REG_NOMATCH); tre_regfree(&r); CHECK(!tre_regcomp(&r, "(hello){~2}", REG_EXTENDED)); regaparams_t p; tre_regaparams_default(&p); p.max_cost = 2; regamatch_t a; memset(&a, 0, sizeof a); CHECK(!tre_regaexec(&r, "say helo", &a, p, 0)); printf("cost %d\n", a.cost); }

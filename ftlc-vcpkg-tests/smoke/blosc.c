@@ -1,0 +1,3 @@
+#include <blosc.h>
+#include "check.h"
+int main(void) { blosc_init(); int n = 100000; int *a = malloc(n * 4), *d = malloc(n * 4); for (int i = 0; i < n; i++) a[i] = i / 3 * 7; char* c = malloc(n * 4 + BLOSC_MAX_OVERHEAD); const char* k[] = {"blosclz", "lz4", "zlib", "zstd"}; for (int j = 0; j < 4; j++) { if (blosc_set_compressor(k[j]) < 0) { printf("%s absent\n", k[j]); continue; } for (int s = 0; s <= 2; s++) { int z = blosc_compress(5, s, 4, n * 4, a, c, n * 4 + BLOSC_MAX_OVERHEAD); CHECK(z > 0); memset(d, 0, n * 4); CHECK(blosc_decompress(c, d, n * 4) == n * 4 && !memcmp(a, d, n * 4)); printf("%s %d ok\n", k[j], s); } } blosc_destroy(); }

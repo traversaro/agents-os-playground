@@ -1,0 +1,4 @@
+#include <speex/speex.h>
+#include <math.h>
+#include "check.h"
+int main(void) { SpeexBits b; speex_bits_init(&b); void *e = speex_encoder_init(&speex_nb_mode), *d = speex_decoder_init(&speex_nb_mode); int q = 8, n; speex_encoder_ctl(e, SPEEX_SET_QUALITY, &q); speex_encoder_ctl(e, SPEEX_GET_FRAME_SIZE, &n); CHECK(n == 160); double p = 0; int t = 0; for (int f = 0; f < 50; f++) { float x[160]; short o[160]; char c[200]; for (int i = 0; i < 160; i++) x[i] = 8000 * sinf((f * 160 + i) * .2f); speex_bits_reset(&b); speex_encode(e, x, &b); int k = speex_bits_write(&b, c, 200); t += k; speex_bits_read_from(&b, c, k); CHECK(!speex_decode_int(d, &b, o)); if (f > 10) for (int i = 0; i < 160; i++) p += (double)o[i] * o[i]; } p = sqrt(p / (39 * 160)); CHECK(p > 4500 && p < 7000); printf("%d bytes\n", t); }

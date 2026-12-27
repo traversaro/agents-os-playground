@@ -1,0 +1,3 @@
+#include <popt.h>
+#include "check.h"
+int main(void) { int n = 0, v = 0; char* s = 0; struct poptOption o[] = {{"num", 'n', POPT_ARG_INT, &n, 0, "d", "N"}, {"verb", 'v', POPT_ARG_NONE, &v, 'v', 0, 0}, {"str", 0, POPT_ARG_STRING, &s, 0, 0, 0}, POPT_TABLEEND}; const char* a[] = {"p", "-n", "5", "--verb", "--str=x y", "rest"}; poptContext c = poptGetContext("p", 6, a, o, 0); int r; while ((r = poptGetNextOpt(c)) > 0) CHECK(r == 'v'); CHECK(r == -1 && n == 5 && v && !strcmp(s, "x y") && !strcmp(poptGetArg(c), "rest")); const char* b[] = {"p", "--bad"}; c = poptGetContext("p", 2, b, o, 0); r = poptGetNextOpt(c); CHECK(r == POPT_ERROR_BADOPT); puts(poptStrerror(r)); }

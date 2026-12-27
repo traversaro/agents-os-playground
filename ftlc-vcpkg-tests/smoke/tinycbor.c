@@ -1,0 +1,3 @@
+#include <tinycbor/cbor.h>
+#include "check.h"
+int main(void) { uint8_t b[100]; CborEncoder e, m; cbor_encoder_init(&e, b, 100, 0); cbor_encoder_create_map(&e, &m, 2); cbor_encode_text_stringz(&m, "a"); cbor_encode_int(&m, -5); cbor_encode_text_stringz(&m, "b"); cbor_encode_double(&m, 2.25); CHECK(!cbor_encoder_close_container(&e, &m)); size_t n = cbor_encoder_get_buffer_size(&e, b); for (size_t i = 0; i < n; i++) printf("%02x", b[i]); puts(""); CborParser p; CborValue v, x; CHECK(!cbor_parser_init(b, n, 0, &p, &v) && cbor_value_is_map(&v) && !cbor_value_map_find_value(&v, "a", &x)); int i; cbor_value_get_int(&x, &i); CHECK(i == -5); CHECK(cbor_parser_init(b, 0, 0, &p, &v) == CborErrorUnexpectedEOF); }

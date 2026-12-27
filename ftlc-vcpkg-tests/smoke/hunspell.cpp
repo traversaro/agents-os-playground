@@ -1,0 +1,3 @@
+#include <hunspell/hunspell.hxx>
+#include "check.h"
+int main() { FILE* f = fopen("t.aff", "w"); fputs("SET UTF-8\nTRY esianrtolcdugmphbyfvkwz\nSFX S Y 1\nSFX S 0 s .\n", f); fclose(f); f = fopen("t.dic", "w"); fputs("3\nhello/S\nworld\ntable/S\n", f); fclose(f); Hunspell h("t.aff", "t.dic"); CHECK(h.spell(std::string("hellos")) && h.spell(std::string("world")) && !h.spell(std::string("worlds")) && !h.spell(std::string("helo"))); for (auto& s : h.suggest("tabel")) printf("%s ", s.c_str()); puts(""); for (auto& s : h.stem("tables")) puts(s.c_str()); h.add("ftlc"); CHECK(h.spell(std::string("ftlc"))); }

@@ -1,0 +1,4 @@
+#include <nghttp2/nghttp2.h>
+#include "check.h"
+#define NV(n, v) {(uint8_t*)n, (uint8_t*)v, sizeof n - 1, sizeof v - 1, 0}
+int main(void) { nghttp2_nv a[] = {NV(":method", "GET"), NV(":path", "/x"), NV("user-agent", "nghttp2"), NV("custom-key", "custom-value")}; nghttp2_hd_deflater* d; nghttp2_hd_inflater* i; CHECK(!nghttp2_hd_deflate_new(&d, 4096) && !nghttp2_hd_inflate_new(&i)); for (int k = 0; k < 2; k++) { uint8_t b[500]; ssize_t n = nghttp2_hd_deflate_hd(d, b, 500, a, 4); CHECK(n > 0); printf("%zd bytes\n", n); uint8_t* p = b; int c = 0; for (;;) { nghttp2_nv v; int f = 0; ssize_t r = nghttp2_hd_inflate_hd2(i, &v, &f, p, n, 1); CHECK(r >= 0); p += r; n -= r; if (f & NGHTTP2_HD_INFLATE_EMIT) { CHECK(v.namelen == a[c].namelen && !memcmp(v.value, a[c].value, v.valuelen)); c++; } if (f & NGHTTP2_HD_INFLATE_FINAL) { nghttp2_hd_inflate_end_headers(i); break; } } CHECK(c == 4); } }

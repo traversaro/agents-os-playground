@@ -1,0 +1,4 @@
+#include <mongoose.h>
+#include "check.h"
+static int got; static void sv(struct mg_connection* c, int ev, void* d) { if (ev == MG_EV_HTTP_MSG) { struct mg_http_message* m = (struct mg_http_message*)d; mg_http_reply(c, 200, "", "%.*s ok", (int)m->uri.len, m->uri.buf); } } static void cl(struct mg_connection* c, int ev, void* d) { if (ev == MG_EV_CONNECT) mg_printf(c, "GET /zz HTTP/1.0\r\n\r\n"); if (ev == MG_EV_HTTP_MSG) { struct mg_http_message* m = (struct mg_http_message*)d; printf("%.*s\n", (int)m->body.len, m->body.buf); got = 1; c->is_closing = 1; } }
+int main(void) { mg_log_set(0); struct mg_mgr m; mg_mgr_init(&m); CHECK(mg_http_listen(&m, "http://127.0.0.1:18765", sv, 0)); CHECK(mg_http_connect(&m, "http://127.0.0.1:18765", cl, 0)); for (int i = 0; i < 200 && !got; i++) mg_mgr_poll(&m, 10); CHECK(got); double x = 0; CHECK(mg_json_get_num(mg_str("{\"a\":[1,2.5]}"), "$.a[1]", &x) && x == 2.5); }

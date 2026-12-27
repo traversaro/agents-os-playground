@@ -1,0 +1,4 @@
+// include: bullet
+#include <btBulletDynamicsCommon.h>
+#include "check.h"
+int main() { btDefaultCollisionConfiguration c; btCollisionDispatcher d(&c); btDbvtBroadphase b; btSequentialImpulseConstraintSolver s; btDiscreteDynamicsWorld w(&d, &b, &s, &c); w.setGravity({0, -10, 0}); btBoxShape g({50, 1, 50}); btSphereShape p(1); btDefaultMotionState m1(btTransform({0, 0, 0, 1}, {0, -1, 0})), m2(btTransform({0, 0, 0, 1}, {0, 10, 0})); btRigidBody G(btRigidBody::btRigidBodyConstructionInfo(0, &m1, &g)); btVector3 I(0, 0, 0); p.calculateLocalInertia(1, I); btRigidBody B(btRigidBody::btRigidBodyConstructionInfo(1, &m2, &p, I)); w.addRigidBody(&G); w.addRigidBody(&B); for (int i = 0; i < 300; i++) w.stepSimulation(1 / 60.f, 10); double y = B.getWorldTransform().getOrigin().y(); CHECK(y > .95 && y < 1.05); printf("%.1f\n", y); w.removeRigidBody(&B); w.removeRigidBody(&G); }
