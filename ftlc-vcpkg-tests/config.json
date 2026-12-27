@@ -1,1 +1,1 @@
-{"mode": "upstream", "ports": "rerun.txt", "limit": null, "shards": 1}
+{"mode": "upstream", "ports": "all.txt", "limit": null, "shards": 20}
