@@ -215,6 +215,7 @@ def smoke(port):
         rc, out = install(port, trip); w = "gcc" if trip == G else "ftlc"
         if rc: return r | {"result": w + "-install-failed", "errors": excerpt(out)}
         libs = [x for d in closure(port, trip) for x in archives(d, trip) if not re.search(r"_main[d]?\.a$|gmock_main", x)]
+        if ms := re.search(r"^// without: (\S+)$", text, re.M): libs = [x for x in libs if not re.search(ms.group(1), x)]
         inc = ["-I", f"{INST}/{trip}/include"]; mi = re.search(r"^// include: (\S+)$", text, re.M)
         if mi: inc += ["-I", f"{INST}/{trip}/include/{mi.group(1)}"]
         exe = str(TMP / f"smoke-{trip}")
@@ -245,7 +246,8 @@ with open(OUT / "results.jsonl", "a") as res:
         if time.time() - start > a.budget: r = {"port": port, "result": "not-run"}
         else:
             t0 = time.time()
-            try: r = (upstream if a.mode == "upstream" else smoke)(port)
+            is_smoke = a.mode == "smoke" or port.startswith("s:"); port = port.removeprefix("s:")   # "s:zlib" asks for the smoke test
+            try: r = (smoke if is_smoke else upstream)(port)
             except Exception as e: r = {"port": port, "result": "harness-error", "errors": [repr(e)]}
             r["time"] = round(time.time() - t0); prune()
         res.write(json.dumps(r) + "\n"); res.flush()
