@@ -1,0 +1,54 @@
+# conda-forge's libpng 1.6.59 recipe, with the library compiled by lzcc. The source is not patched.
+context:
+  version: "1.6.59"
+
+package:
+  name: libpng
+  version: ${{ version }}
+
+source:
+  url: https://github.com/pnggroup/libpng/archive/refs/tags/v${{ version }}.tar.gz
+  sha256: 2540302a1844ad2b2b501977abecfa850f265f97b78f065a712ab4074a89f5b5
+
+build:
+  number: 0
+  string: lzcc_${{ "fixed" if lzcc_fixes == "yes" else "stock" }}_0
+  script: build.sh
+
+requirements:
+  build:
+    - ${{ compiler('c') }}
+    - ${{ stdlib('c') }}
+    - make
+    - libtool
+    - lzcc ==0.4.28 ${{ "fixed" if lzcc_fixes == "yes" else "stock" }}_0
+  host:
+    - zlib
+    - libftlc ==0.4.28 ${{ "fixed" if lzcc_fixes == "yes" else "stock" }}_0
+  run:
+    - libftlc ==0.4.28 ${{ "fixed" if lzcc_fixes == "yes" else "stock" }}_0
+  run_exports:
+    - ${{ pin_subpackage('libpng', upper_bound='x.x') }}
+
+tests:
+  - package_contents:
+      lib: [png]
+      include: [png.h, pngconf.h, pnglibconf.h, libpng16/png.h]
+  - script:
+      - libpng-config --version
+  # conda-forge's prebuilt cairo, compiled by GCC against conda-forge's libpng, now runs on this one.
+  - script:
+      - python cairo_png.py
+    requirements:
+      run:
+        - python
+        - pycairo
+    files:
+      recipe:
+        - cairo_png.py
+
+about:
+  license: zlib-acknowledgement
+  license_file: LICENSE
+  summary: PNG reference library, built with lzcc (experiment, do not use)
+  homepage: http://www.libpng.org/pub/png/libpng.html

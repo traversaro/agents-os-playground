@@ -1,0 +1,160 @@
+diff --git a/src/arch/x64/codegen.cpp b/src/arch/x64/codegen.cpp
+index 6bb0da4..ceddde1 100644
+--- a/src/arch/x64/codegen.cpp
++++ b/src/arch/x64/codegen.cpp
+@@ -1693,7 +1693,7 @@ class FuncGen : public FuncAlloc<FuncGen> {
+                 case Op::Call:
+                 case Op::Syscall:
+                 case Op::MemCopy: m |= rcx | rdx | (owns_r11(i) ? r11 : 0); break;
+-                case Op::Switch: m |= r11; break;
++                case Op::Switch: m |= r11 | (Ftl::pic ? RegMask{1} << R10 : 0); break;  // a PIC jump table needs two
+                 case Op::VOp:
+                     if (i->imm & vop_strcmp) {
+                         u32 r = i->ty == Ty::V128 ? 1u << XMM0 : rcx;
+diff --git a/src/front/parser_impl.h b/src/front/parser_impl.h
+index 7631eb7..6f26c56 100644
+--- a/src/front/parser_impl.h
++++ b/src/front/parser_impl.h
+@@ -1763,6 +1763,12 @@ class Parser {
+     void finish_host_fp_calls();
+     void finish_host_fp_exports();
+     Vec<Pair<Expr*, Func*>> fp_host_calls_;
++    struct FpAddr {
++        Expr* e;
++        Func* target;
++        Func* owner;
++    };
++    Vec<FpAddr> fp_host_addrs_;
+     struct FpCmpSite {
+         Expr* cmp;
+         Expr* lhs;
+diff --git a/src/front/sema_funcptr.cpp b/src/front/sema_funcptr.cpp
+index 53d7b00..5c64e33 100644
+--- a/src/front/sema_funcptr.cpp
++++ b/src/front/sema_funcptr.cpp
+@@ -132,6 +132,11 @@ Expr* Parser::func_address(Func* f, SrcLoc loc) {
+             return cast(var_ref(g, loc), ptr(vt));
+         }
+     }
++    if (Ftl::c_abi && Ftl::native_object && !cxx() && fn_ && !static_init_ && !in_runtime() && !f->runtime) {
++        Expr* e = int_lit(id, ptr(vt), loc);
++        fp_host_addrs_.push_back({e, f, fn_});
++        return e;
++    }
+     return int_lit(id, ptr(vt), loc);
+ }
+ 
+@@ -2456,6 +2461,20 @@ void Parser::note_host_fp_call(Expr* e) {
+ }
+ 
+ void Parser::finish_host_fp_calls() {
++    // An id means something only in its own object file. In C, code that takes a function's address therefore gets the
++    // host address, so that a callback stored in memory works for every other object file and host library.
++    UnorderedMap<Func*, Var*> addrs;
++    for (usize k = 0, n = fp_host_addrs_.size(); k < n; ++k) {
++        auto [e, f, owner] = fp_host_addrs_[k];
++        Func* d = f;
++        while (d->link) d = d->link;
++        if (!d->body || d->runtime || e->kind != ExprKind::Int) continue;
++        Override in_owner(fn_, owner);
++        Var*& slot = addrs[d];
++        if (!slot) slot = raw_fn_slot(raw_callback_thunk(d, visible_func_type(d), e->loc), e->loc);
++        Type* t = e->ty;
++        *e = *cast(var_ref(slot, e->loc), t, true);
++    }
+     for (FpCmpSite& site : fp_cmp_sites_) {
+         if (!site.cmp || fp_type(site.lty) == fp_type(site.rty) && !fp_type(site.lty)) continue;
+         Expr* l = fp_type(site.lty) ? fp_convert_value(site.lhs, site.lty, site.cmp->loc) : site.lhs;
+@@ -2485,6 +2504,19 @@ void Parser::finish_host_fp_calls() {
+                 fatal(args[i]->loc, "a pointer to '{}' containing function pointers cannot cross the C ABI",
+                       Types::display(base));
+             Var* ptrtmp = new_temp(ps[i], e->loc);
++            if (!fp_ptr_const(ps[i])) {
++                // Rewrite the callbacks in place: a copy would change the object's address, which the callee may keep,
++                // compare or free. Calls through a pointer accept host addresses, so nothing has to be restored.
++                auto obj = [&] { return deref(cast(var_ref(ptrtmp, e->loc), ptr(base), true), e->loc); };
++                Vec<Expr*> fix;
++                fp_collect_rewrites(fix, obj(), base, e->loc);
++                Expr* all = fix[0];
++                for (usize j = 1; j < fix.size(); ++j) all = comma(all, fix[j]);
++                Expr* pre = select(void_type, condition(var_ref(ptrtmp, e->loc)), cast(all, void_type),
++                                   cast(int_lit(0, long_type, e->loc), void_type), e->loc);
++                args[i] = comma(comma(assign(var_ref(ptrtmp, e->loc), args[i]), pre), var_ref(ptrtmp, e->loc));
++                continue;
++            }
+             Var* shadow = new_temp(base, e->loc);
+             Vec<Expr*> chain;
+             chain.push_back(assign(var_ref(shadow, e->loc), deref(cast(var_ref(ptrtmp, e->loc), ptr(base)), e->loc)));
+@@ -2532,10 +2564,8 @@ void Parser::finish_host_fp_exports() {
+         if (!f || !f->body || !names[2] || f->runtime) continue;
+         Func* fn = const_cast<Func*>(f);
+         Type* vt = visible_func_type(fn);
+-        bool ptr_param = false;
+-        for (Type* pt : f->ty->params)
+-            if (Type* base = fp_ptr_aggregate(pt); base && !fp_ptr_const(pt)) ptr_param = true;
+-        if (vt && (fp_type_contains(vt->base) || ptr_param)) work.push_back({fn, names});
++        // A struct behind a pointer parameter is the caller's own object: it is passed on as is (see finish_host_fp_calls).
++        if (vt && fp_type_contains(vt->base)) work.push_back({fn, names});
+     }
+     for (auto [f, names] : work) {
+         Type* vt = visible_func_type(f);
+@@ -2555,59 +2585,20 @@ void Parser::finish_host_fp_exports() {
+         Override in_w(fn_, w);
+         Stmt* body = mk_stmt(StmtKind::Block, f->loc);
+         Vec<Expr*> args;
+-        Vec<Pair<Var*, Var*>> shadows;
+         for (usize i = 0; i < w->params.size(); ++i) {
+             Var* p = w->params[i];
+-            Type* pt = p->ty;
+-            if (i >= usize(f->hidden))
+-                if (Type* base = fp_ptr_aggregate(pt); base && !fp_ptr_const(pt)) {
+-                    if (base->sd && base->sd->is_union)
+-                        fatal(f->loc, "a pointer to a union containing function pointers cannot cross the C ABI (ambiguous active member)");
+-                    if (!fp_type_convertible(base))
+-                        fatal(f->loc, "a pointer to '{}' containing function pointers cannot cross the C ABI",
+-                              Types::display(base));
+-                    Var* shadow = new_temp(base, f->loc);
+-                    body->list().push_back(expr_stmt(
+-                        assign(var_ref(shadow, f->loc), deref(cast(var_ref(p, f->loc), ptr(base), true), f->loc)),
+-                        f->loc
+-                    ));
+-                    shadows.push_back({p, shadow});
+-                    args.push_back(cast(addr_of(var_ref(shadow, f->loc)), pt, true));
+-                    continue;
+-                }
+             args.push_back(var_ref(p, f->loc));
+         }
+         Expr* c = call_func(f, std::move(args), f->loc);
+-        bool writeback = !shadows.empty();
+-        auto append_writebacks = [&] {
+-            for (auto [p, shadow] : shadows) {
+-                Vec<Expr*> chain;
+-                chain.push_back(var_ref(shadow, f->loc));
+-                fp_collect_rewrites(chain, var_ref(shadow, f->loc), shadow->ty, f->loc);
+-                for (usize j = 1; j < chain.size(); ++j) body->list().push_back(expr_stmt(chain[j], f->loc));
+-                Type* base = Types::unqual(shadow->ty);
+-                body->list().push_back(expr_stmt(
+-                    assign(deref(cast(var_ref(p, f->loc), ptr(base), true), f->loc), var_ref(shadow, f->loc)),
+-                    f->loc
+-                ));
+-            }
+-        };
+         if (vt->base->is_aggregate() && w->hidden) {
+             if (fp_type_contains(vt->base)) c = fp_convert_value(c, vt->base, f->loc);
+             Expr* slot = un(ExprKind::Deref, vt->base, var_ref(w->params[0], f->loc));
+             body->list().push_back(expr_stmt(copy_into(slot, c, f->loc, true, InitKind::Copy), f->loc));
+-            if (writeback) append_writebacks();
+             body->list().push_back(return_of(nullptr, f->loc));
+         } else {
+             if (fp_type_contains(vt->base)) c = fp_convert_value(c, vt->base, f->loc);
+             if (vt->base->kind == TypeKind::Void) {
+                 body->list().push_back(expr_stmt(c, f->loc));
+-                if (writeback) append_writebacks();
+-            } else if (writeback) {
+-                Var* rv = new_temp(vt->base, f->loc);
+-                body->list().push_back(expr_stmt(assign(var_ref(rv, f->loc), c), f->loc));
+-                append_writebacks();
+-                body->list().push_back(return_of(var_ref(rv, f->loc), f->loc));
+             } else {
+                 body->list().push_back(return_of(c, f->loc));
+             }

@@ -1,0 +1,39 @@
+name: lzcc-libpng
+on:
+  push:
+    branches: [lzcc-conda-forge-libpng]
+permissions:
+  contents: read
+concurrency: {group: lzcc-libpng, cancel-in-progress: true}
+defaults:
+  run: {shell: bash}
+jobs:
+  libpng:
+    name: libpng with ${{ matrix.fixes == 'yes' && 'fixed' || 'stock (expected to fail)' }} lzcc
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        fixes: ["yes", "no"]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: {persist-credentials: false}
+      - name: Build with rattler-build
+        working-directory: lzcc-libpng
+        run: |
+          curl -fsSL https://github.com/prefix-dev/pixi/releases/download/v0.87.0/pixi-x86_64-unknown-linux-musl.tar.gz | tar xz -C "$RUNNER_TEMP"
+          set +e -o pipefail
+          "$RUNNER_TEMP/pixi" run build ${{ matrix.fixes }} 2>&1 | tee build.log; rc=$?
+          { echo "### ${{ matrix.fixes == 'yes' && 'fixed' || 'stock' }} lzcc, rc $rc"; echo '```'
+            grep -E '# (TOTAL|PASS|FAIL)|calling init:.*lib(png|ftlc)|cairo \+ lzcc|suite FAILED' build.log; echo '```'; } | tee -a "$GITHUB_STEP_SUMMARY"
+          if [ ${{ matrix.fixes }} = yes ]; then exit $rc; fi
+          # Stock lzcc must fail in libpng's test suite, not earlier.
+          [ $rc != 0 ] && grep -q "libpng's test suite FAILED" build.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: lzcc-libpng-${{ matrix.fixes }}
+          path: |
+            lzcc-libpng/build.log
+            lzcc-libpng/output/*/linux-64/*.conda

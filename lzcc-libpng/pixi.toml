@@ -1,0 +1,11 @@
+[workspace]
+name = "lzcc-libpng"
+channels = ["conda-forge"]
+platforms = ["linux-64"]
+
+[dependencies]
+rattler-build = "0.82.*"
+
+[tasks]
+# usage: pixi run build yes|no   (with or without the compiler fixes)
+build = { cmd = "rattler-build build -r recipes/lzcc -m variants.yaml --variant lzcc_fixes={{ fixes }} -c conda-forge --output-dir output/{{ fixes }} && rattler-build build -r recipes/libpng -m variants.yaml --variant lzcc_fixes={{ fixes }} -c conda-forge --output-dir output/{{ fixes }}", args = ["fixes"] }

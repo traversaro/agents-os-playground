@@ -1,0 +1,55 @@
+# lzcc: https://github.com/KaruroChori/lzcc, a fork of FTLC with native objects and shared libraries (x86-64 Linux).
+context:
+  version: "0.4.28"
+  rev: cda3f9beff026ca68cee6f84e5557f0b4186b4de
+
+recipe:
+  name: lzcc-split
+  version: ${{ version }}
+
+build:
+  number: 0
+  string: ${{ "fixed" if lzcc_fixes == "yes" else "stock" }}_0
+
+outputs:
+  - package:
+      name: lzcc
+    source:
+      git: https://github.com/KaruroChori/lzcc
+      rev: ${{ rev }}
+      patches:
+        - if: lzcc_fixes == "yes"
+          then: fix-callbacks-and-pic-switch.patch
+    build:
+      script: build.sh
+    requirements:
+      build:
+        - ${{ compiler('cxx') }}
+        - ${{ stdlib('c') }}
+    tests:
+      - script:
+          - lzcc --version
+    about:
+      license: MIT
+      license_file: LICENSE
+      homepage: https://github.com/KaruroChori/lzcc
+
+  # The C/C++ runtime that every shared library built by lzcc needs.
+  - package:
+      name: libftlc
+    build:
+      script:
+        - mkdir -p $PREFIX/lib
+        - echo 'int lzcc_probe(void) { return 1; }' > probe.c
+        - LZCC_LINKER=$CC LZCC_RUNTIME_DIR=$PREFIX/lib lzcc -shared -fPIC probe.c -o probe.so
+    requirements:
+      build:
+        - ${{ compiler('c') }}
+        - ${{ stdlib('c') }}
+        - ${{ pin_subpackage('lzcc', exact=True) }}
+    tests:
+      - package_contents:
+          lib: [ftlc]
+    about:
+      license: MIT
+      homepage: https://github.com/KaruroChori/lzcc

@@ -1,0 +1,18 @@
+#!/bin/bash
+# CC wrapper around lzcc cda3f9b.
+#  - drops two of conda-forge's default flags that lzcc rejects
+#  - forwards stdio and malloc to glibc: callers pass their own FILE* to png_init_io
+#  - makes __ftl_tls.N local: every object defines it as a global, so two objects may not link together
+set -e
+out= c= prev= args=()
+for a in "$@"; do
+  [ "$prev" = -o ] && out=$a
+  [ "$a" = -c ] && c=1
+  prev=$a
+  case $a in -pipe|-fno-merge-constants) ;; *) args+=("$a") ;; esac
+done
+lzcc --forward-profile="$RECIPE_DIR/libc.forward" "${args[@]}"
+if [ -n "$c" ] && [ -n "$out" ]; then
+  s=$("$NM" "$out" | awk '$2 == "D" && $3 ~ /^__ftl_tls\./ { print "-L" $3 }')
+  [ -z "$s" ] || "$OBJCOPY" $s "$out"
+fi
