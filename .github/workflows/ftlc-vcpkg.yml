@@ -1,0 +1,82 @@
+name: ftlc-vcpkg
+on:
+  push:
+    branches: [ftlc-vcpkg-sweep]
+    paths: ['ftlc-vcpkg/**', '.github/workflows/ftlc-vcpkg.yml']
+permissions:
+  contents: read
+concurrency: {group: ftlc-vcpkg, cancel-in-progress: true}
+defaults:
+  run: {shell: bash}
+env:
+  FTLC_JOBS: 2
+  VCPKG_DISABLE_METRICS: 1
+jobs:
+  ftlc:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    outputs:
+      top: ${{ steps.plan.outputs.top }}
+      rest: ${{ steps.plan.outputs.rest }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: {persist-credentials: false}
+      - name: Bootstrap FTLC from source with GCC 14
+        run: |
+          . ftlc-vcpkg/versions.env
+          git init -q ftlc && cd ftlc && git fetch -q --depth 1 https://github.com/rysana-os/ftlc $FTLC_REV && git checkout -q FETCH_HEAD
+          F="-std=c++23 -O3 -w"; mkdir -p build/gen ../dist
+          g++-14 -std=c++23 -O2 src/tools/mkembed.cpp -o build/mkembed && build/mkembed src build/gen
+          g++-14 -std=c++23 -O1 -Isrc -Ibuild/gen src/tools/mkimage.cpp -o build/mkimage
+          build/mkimage build/gen/libimage.bin build/gen/libimage_embed.cpp
+          g++-14 -std=c++23 -O0 -w -Isrc -Ibuild/gen src/unity.cpp -static -o build/stage0
+          build/stage0 $F -Isrc -Ibuild/gen src/unity.cpp -static -o build/stage1
+          build/stage1 $F -Isrc -Ibuild/gen src/unity.cpp -static -o ../dist/ftlc
+          ../dist/ftlc --version; sha256sum ../dist/ftlc build/stage1; grep x64-linux checksums.txt
+      - uses: actions/upload-artifact@v4
+        with: {name: ftlc, path: dist}
+      - id: plan
+        name: Split the ports into shards
+        run: |
+          python3 - <<'P' >> $GITHUB_OUTPUT
+          import json, os
+          c = json.load(open('ftlc-vcpkg/config.json')); ports = open('ftlc-vcpkg/ports.txt').read().split()
+          os.makedirs('shards')
+          for k in ('top', 'rest'):
+              sel = ports[slice(*c[k])]; n = min(c[k + '_shards'], len(sel))
+              for i in range(n): open(f'shards/{k}-{i}.txt', 'w').write('\n'.join(sel[i::n]) + '\n')
+              print(f'{k}={json.dumps(list(range(n)))}')
+          P
+      - uses: actions/upload-artifact@v4
+        with: {name: shards, path: shards}
+  top:
+    needs: ftlc
+    runs-on: ubuntu-24.04
+    timeout-minutes: 355
+    strategy: {fail-fast: false, matrix: {shard: '${{ fromJSON(needs.ftlc.outputs.top) }}'}}
+    steps: &steps
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: {persist-credentials: false}
+      - uses: actions/download-artifact@v4
+        with: {path: art}
+      - name: Setup
+        run: FTLC_DIST=$PWD/art/ftlc ftlc-vcpkg/setup.sh
+      - name: Sweep
+        run: |
+          python3 - <<'P'
+          import glob, json
+          k = {}
+          for f in glob.glob('art/result-top-*/failed.json'): k.update(json.load(open(f)))
+          json.dump(k, open('known.json', 'w'))
+          P
+          python3 ftlc-vcpkg/sweep.py x64-linux-ftlc art/shards/${{ github.job }}-${{ matrix.shard }}.txt out --known known.json --budget 17400
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: {name: 'result-${{ github.job }}-${{ matrix.shard }}', path: out}
+  rest:
+    needs: [ftlc, top]
+    if: ${{ !cancelled() && needs.ftlc.outputs.rest != '[]' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 355
+    strategy: {fail-fast: false, matrix: {shard: '${{ fromJSON(needs.ftlc.outputs.rest) }}'}}
+    steps: *steps
