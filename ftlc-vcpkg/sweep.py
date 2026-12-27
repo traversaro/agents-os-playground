@@ -42,16 +42,17 @@ def vcpkg(port, root, *extra, timeout):
 
 ERR = re.compile(r"(ftlc: error|(?<![\w-])error[: ]|undefined reference|internal compiler error|FTLC does not support"
                  r"|CMake Error|configure: error|not found|FAILED:|fatal)", re.I)
-NOISE = re.compile(r"(-Werror|error\.[ch]|errors?\.o|strerror|No error|0 error|checking )", re.I)
+NOISE = re.compile(r"(-Werror|error\.[ch]|errors?\.o|strerror|No error|0 error|checking |^//|^#|^\||CMakeCache|configure:\d+:)", re.I)
 
 PROBE = re.compile(r"CMakeScratch|TryCompile|CMakeFiles/CMakeTmp|conftest|meson-private|testfile\\.c")
-GENERIC = re.compile(r"vcpkg_execute_|vcpkg_configure_|Error code: |Command failed|-Werror=|--no-tests=error|=error instead")
+GENERIC = re.compile(r"vcpkg_execute_|vcpkg_configure_|Error code: |Command failed|--no-tests=error|=error instead"
+                     r"|option '-(qversion|version|V|\?)'|^//|configure:\d+:|error: in '/|error: building .* failed with")
 
 def excerpt(text, n=6):
     """The most telling lines: compiler diagnostics first, then configure/CMake errors."""
     ls = [l.strip()[:300] for l in text.splitlines()]
     ls = [l for l in ls if "warning:" not in l and not GENERIC.search(l)]
-    best = [l for l in ls if re.search(r"(^|: )(fatal |internal compiler )?error: ", l) and not PROBE.search(l)]
+    best = [l for l in ls if re.search(r"(^|: )(fatal |internal compiler )?(error|ERROR): ", l) and not PROBE.search(l)]
     for i, l in enumerate(ls):
         if "CMake Error" in l: best.append(" ".join([l] + [x for x in ls[i+1:i+5] if x])[:300])
     if not best: best = [l for l in ls if ERR.search(l) and not NOISE.search(l)]
@@ -74,6 +75,29 @@ def members(lib):
         elif not (name.startswith(b"/ ") or name.startswith(b"/SYM64/")): yield body
         at += 60 + size + (size & 1)
 
+def closure(port, root):
+    """The installed target packages that `port` depends on, itself excluded."""
+    deps = {}
+    for f in [root / "vcpkg" / "status", *sorted((root / "vcpkg" / "updates").glob("*"))]:
+        if not f.is_file(): continue
+        for para in f.read_text(errors="replace").split("\n\n"):
+            kv = dict(l.split(": ", 1) for l in para.splitlines() if ": " in l and not l.startswith(" "))
+            if kv.get("Architecture") != T: continue
+            ds = set()
+            for d in kv.get("Depends", "").split(","):
+                n, _, t = re.sub(r"\[.*?\]|\(.*?\)", "", d).strip().partition(":")
+                if n and t in ("", T): ds.add(n)
+            deps.setdefault(kv["Package"], set()).update(ds)
+    seen, todo = set(), [port]
+    while todo:
+        for d in deps.get(todo.pop(), ()):
+            if d not in seen: seen.add(d); todo.append(d)
+    return seen - {port}
+
+def archives(port, root):
+    fs = [l.strip() for f in (root / "vcpkg" / "info").glob(f"{port}_*_{T}.list") for l in f.read_text().splitlines()]
+    return [(root / f).resolve() for f in fs if f.endswith(".a") and "/debug/" not in f and (root / f).exists()]
+
 def link_check(port, root):
     info = root / "vcpkg" / "info"
     lists = [f for f in info.glob(f"{port}_*_{T}.list")]
@@ -86,7 +110,8 @@ def link_check(port, root):
     if not IS_FTLC: return r | {"link": "not-checked"}
     w = Path("/tmp/link"); shutil.rmtree(w, ignore_errors=True); w.mkdir()
     (w / "stub.c").write_text("int main(void) { return 0; }\n")
-    others = list(dict.fromkeys(str(x.resolve()) for x in (root / T / "lib").rglob("*.a") if x.resolve() not in set(libs)))
+    others = list(dict.fromkeys(str(x) for d in sorted(closure(port, root)) for x in archives(d, root) if x not in set(libs)))
+    run([FTLC, "-w", "-c", "-o", str(w / "stub.o"), str(w / "stub.c")], 60)
     bad, first, foreign = 0, [], 0
     for lib in libs:
         objs = []
@@ -96,7 +121,7 @@ def link_check(port, root):
         rest = [str(x) for x in libs if x != lib] + others
         cmd = [FTLC, "-w", "-o", str(w / "out")]
         (w / "args").write_text("\n".join(objs + rest))
-        rc, out = run(cmd + [str(w / "stub.c"), "@" + str(w / "args")], 600)
+        rc, out = run(cmd + [str(w / "stub.o"), "@" + str(w / "args")], 600)
         if rc and re.search(r"(redefinition|multiple definition|duplicate|already defined).*\bmain\b|\bmain\b.*(redefin|already|twice)", out):
             rc, out = run(cmd + ["@" + str(w / "args")], 600)
         elif rc == 0:
@@ -157,12 +182,13 @@ for port in Path(a.ports).read_text().split():
             started = re.findall(r"^(?:Installing|Building) (?:\d+/\d+ )?([a-z0-9-]+)(?:\[[^\]]*\])?:([\w-]+)@", out, re.M)
             if started: who, trip = started[-1]
         logs = build_logs(who, trip)
-        text = "\n".join(f.read_text(errors="replace")[-400000:] for f in logs[-3:])
+        main = [f for f in logs if not re.search(r"CMakeCache|ConfigureLog|config\.log|meson-log", f.name)]
+        text = "\n".join(f.read_text(errors="replace")[-400000:] for f in main[-3:])
         dl = re.search(DL, out)
         kind = "timeout" if rc == -99 else "download" if dl else "conflict" if "already installed" in out else "fail"
         errs = excerpt(text) or excerpt(out) or out.strip().splitlines()[-4:]
         with open(OUT / "logs" / f"{who}.{trip}.log", "w") as f:
-            f.write(out[-15000:] + "\n\n===== build logs =====\n" + "\n".join(f"--- {l.name}\n{l.read_text(errors='replace')[-25000:]}" for l in logs[-3:]))
+            f.write(out[-15000:] + "\n\n===== build logs =====\n" + "\n".join(f"--- {l.name}\n{l.read_text(errors='replace')[-25000:]}" for l in main[-3:] + [x for x in logs if x not in main][-1:]))
         failed[f"{who}:{trip}"] = kind
         if (who, trip) == (port, T): r |= {"outcome": kind, "why": why, "errors": errs}
         else:
