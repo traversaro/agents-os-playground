@@ -1,0 +1,64 @@
+name: ftlc-vcpkg-tests
+on:
+  push:
+    branches: [ftlc-vcpkg-sweep]
+    paths: ['ftlc-vcpkg-tests/**', '.github/workflows/ftlc-vcpkg-tests.yml']
+permissions:
+  contents: read
+concurrency: {group: "ftlc-vcpkg-tests-${{ github.sha }}"}
+defaults:
+  run: {shell: bash}
+env:
+  FTLC_JOBS: 2
+  VCPKG_DISABLE_METRICS: 1
+jobs:
+  ftlc:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    outputs:
+      shards: ${{ steps.plan.outputs.shards }}
+      mode: ${{ steps.plan.outputs.mode }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: {persist-credentials: false}
+      - name: Bootstrap FTLC from source with GCC 14
+        run: |
+          . ftlc-vcpkg/versions.env
+          git init -q ftlc && cd ftlc && git fetch -q --depth 1 https://github.com/rysana-os/ftlc $FTLC_REV && git checkout -q FETCH_HEAD
+          F="-std=c++23 -O3 -w"; mkdir -p build/gen ../dist
+          g++-14 -std=c++23 -O2 src/tools/mkembed.cpp -o build/mkembed && build/mkembed src build/gen
+          g++-14 -std=c++23 -O1 -Isrc -Ibuild/gen src/tools/mkimage.cpp -o build/mkimage
+          build/mkimage build/gen/libimage.bin build/gen/libimage_embed.cpp
+          g++-14 -std=c++23 -O0 -w -Isrc -Ibuild/gen src/unity.cpp -static -o build/stage0
+          build/stage0 $F -Isrc -Ibuild/gen src/unity.cpp -static -o build/stage1
+          build/stage1 $F -Isrc -Ibuild/gen src/unity.cpp -static -o ../dist/ftlc
+          ../dist/ftlc --version
+      - id: plan
+        name: Split the ports into shards
+        run: |
+          python3 - <<'P' >> $GITHUB_OUTPUT
+          import json, os
+          c = json.load(open('ftlc-vcpkg-tests/config.json')); d = 'ftlc-vcpkg-tests/'
+          ports = open(d + c['ports']).read().split()[:c.get('limit')]; n = min(c['shards'], len(ports)); os.makedirs('dist/shards')
+          for i in range(n): open(f'dist/shards/{i}.txt', 'w').write('\n'.join(ports[i::n]) + '\n')
+          print('shards=' + json.dumps(list(range(n)))); print('mode=' + c['mode'])
+          P
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with: {name: dist, path: dist}
+  test:
+    needs: ftlc
+    runs-on: ubuntu-24.04
+    timeout-minutes: 355
+    strategy: {fail-fast: false, matrix: {shard: '${{ fromJSON(needs.ftlc.outputs.shards) }}'}}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: {persist-credentials: false}
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with: {name: dist, path: dist}
+      - name: Setup
+        run: FTLC_DIST=$PWD/dist ftlc-vcpkg/setup.sh
+      - name: Run the tests
+        run: python3 ftlc-vcpkg-tests/run_tests.py dist/shards/${{ matrix.shard }}.txt out --mode ${{ needs.ftlc.outputs.mode }}
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with: {name: 'tests-${{ matrix.shard }}', path: out}
