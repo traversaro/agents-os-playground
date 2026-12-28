@@ -1,0 +1,298 @@
+diff --git a/code/AssetLib/3DS/3DSExporter.cpp b/code/AssetLib/3DS/3DSExporter.cpp
+index 5fee9b9..c0721e7 100644
+--- a/code/AssetLib/3DS/3DSExporter.cpp
++++ b/code/AssetLib/3DS/3DSExporter.cpp
+@@ -180,7 +180,6 @@ void ExportScene3DS(const char *pFile, IOSystem *pIOSystem, const aiScene *pScen
+     Discreet3DSExporter exporter(outfile, scenecopy.get());
+ }
+ 
+-} // end of namespace Assimp
+ 
+ // ------------------------------------------------------------------------------------------------
+ Discreet3DSExporter::Discreet3DSExporter(std::shared_ptr<IOStream> &outfile, const aiScene *scene) :
+@@ -572,5 +571,7 @@ void Discreet3DSExporter::WritePercentChunk(double f) {
+     writer.PutF8(f);
+ }
+ 
++} // end of namespace Assimp
++
+ #endif // ASSIMP_BUILD_NO_3DS_EXPORTER
+ #endif // ASSIMP_BUILD_NO_EXPORT
+diff --git a/code/AssetLib/Blender/BlenderLoader.cpp b/code/AssetLib/Blender/BlenderLoader.cpp
+index bb5121e..7e63bf0 100644
+--- a/code/AssetLib/Blender/BlenderLoader.cpp
++++ b/code/AssetLib/Blender/BlenderLoader.cpp
+@@ -957,7 +957,7 @@ void BlenderImporter::ConvertMesh(const Scene & /*in*/, const Object * /*obj*/,
+     }
+ 
+     // collect texture coordinates, they're stored in a separate per-face buffer
+-    if (mesh->mtface || mesh->mloopuv) {
++    if (!mesh->mtface.empty() || !mesh->mloopuv.empty()) {
+         if (mesh->totface > static_cast<int>(mesh->mtface.size())) {
+             ThrowException("Number of UV faces is larger than the corresponding UV face array (#1)");
+         }
+@@ -1053,7 +1053,7 @@ void BlenderImporter::ConvertMesh(const Scene & /*in*/, const Object * /*obj*/,
+     }
+ 
+     // collect vertex colors, stored separately as well
+-    if (mesh->mcol || mesh->mloopcol) {
++    if (!mesh->mcol.empty() || !mesh->mloopcol.empty()) {
+         if (mesh->totface > static_cast<int>((mesh->mcol.size() / 4))) {
+             ThrowException("Number of faces is larger than the corresponding color face array");
+         }
+diff --git a/code/AssetLib/COB/COBLoader.cpp b/code/AssetLib/COB/COBLoader.cpp
+index 11822e2..0289d4e 100644
+--- a/code/AssetLib/COB/COBLoader.cpp
++++ b/code/AssetLib/COB/COBLoader.cpp
+@@ -307,7 +307,7 @@ aiNode *COBImporter::BuildNodes(const Node &root, const Scene &scin, aiScene *fi
+                     aiMaterial *mat = new aiMaterial();
+                     fill->mMaterials[fill->mNumMaterials++] = mat;
+ 
+-                    const aiString s(format("#mat_") << fill->mNumMeshes << "_" << min->matnum);
++                    const aiString s((format() << "#mat_" << fill->mNumMeshes << "_" << min->matnum));
+                     mat->AddProperty(&s, AI_MATKEY_NAME);
+ 
+                     if (int tmp = ndmesh.draw_flags & Mesh::WIRED ? 1 : 0) {
+@@ -464,7 +464,7 @@ void COBImporter::ReadChunkInfo_Ascii(ChunkInfo &out, const LineSplitter &splitt
+ 
+ // ------------------------------------------------------------------------------------------------
+ void COBImporter::UnsupportedChunk_Ascii(LineSplitter &splitter, const ChunkInfo &nfo, const char *name) {
+-    const std::string error = format("Encountered unsupported chunk: ") << name << " [version: " << nfo.version << ", size: " << nfo.size << "]";
++    const std::string error = format() << "Encountered unsupported chunk: " << name << " [version: " << nfo.version << ", size: " << nfo.size << "]";
+ 
+     // we can recover if the chunk size was specified.
+     if (nfo.size != static_cast<unsigned int>(-1)) {
+@@ -538,7 +538,7 @@ void COBImporter::ReadMat1_Ascii(Scene &out, LineSplitter &splitter, const Chunk
+ 
+     out.materials.emplace_back();
+     Material &mat = out.materials.back();
+-    mat = nfo;
++    static_cast<ChunkInfo &>(mat) = nfo;
+ 
+     mat.matnum = strtoul10(splitter[1]);
+     ++splitter;
+@@ -622,7 +622,7 @@ void COBImporter::ReadLght_Ascii(Scene &out, LineSplitter &splitter, const Chunk
+ 
+     out.nodes.push_back(std::shared_ptr<Light>(new Light()));
+     Light &msh = (Light &)(*out.nodes.back().get());
+-    msh = nfo;
++    static_cast<ChunkInfo &>(msh) = nfo;
+ 
+     ReadBasicNodeInfo_Ascii(msh, ++splitter, nfo);
+ 
+@@ -671,7 +671,7 @@ void COBImporter::ReadCame_Ascii(Scene &out, LineSplitter &splitter, const Chunk
+ 
+     out.nodes.push_back(std::shared_ptr<Camera>(new Camera()));
+     Camera &msh = (Camera &)(*out.nodes.back().get());
+-    msh = nfo;
++    static_cast<ChunkInfo &>(msh) = nfo;
+ 
+     ReadBasicNodeInfo_Ascii(msh, ++splitter, nfo);
+ 
+@@ -688,7 +688,7 @@ void COBImporter::ReadBone_Ascii(Scene &out, LineSplitter &splitter, const Chunk
+ 
+     out.nodes.push_back(std::shared_ptr<Bone>(new Bone()));
+     Bone &msh = (Bone &)(*out.nodes.back().get());
+-    msh = nfo;
++    static_cast<ChunkInfo &>(msh) = nfo;
+ 
+     ReadBasicNodeInfo_Ascii(msh, ++splitter, nfo);
+ 
+@@ -703,7 +703,7 @@ void COBImporter::ReadGrou_Ascii(Scene &out, LineSplitter &splitter, const Chunk
+ 
+     out.nodes.push_back(std::shared_ptr<Group>(new Group()));
+     Group &msh = (Group &)(*out.nodes.back().get());
+-    msh = nfo;
++    static_cast<ChunkInfo &>(msh) = nfo;
+ 
+     ReadBasicNodeInfo_Ascii(msh, ++splitter, nfo);
+ }
+@@ -716,7 +716,7 @@ void COBImporter::ReadPolH_Ascii(Scene &out, LineSplitter &splitter, const Chunk
+ 
+     out.nodes.push_back(std::shared_ptr<Mesh>(new Mesh()));
+     Mesh &msh = (Mesh &)(*out.nodes.back().get());
+-    msh = nfo;
++    static_cast<ChunkInfo &>(msh) = nfo;
+ 
+     ReadBasicNodeInfo_Ascii(msh, ++splitter, nfo);
+ 
+@@ -846,7 +846,7 @@ void COBImporter::ReadBasicNodeInfo_Binary(Node &msh, StreamReaderLE &reader, co
+ 
+ // ------------------------------------------------------------------------------------------------
+ void COBImporter::UnsupportedChunk_Binary(StreamReaderLE &reader, const ChunkInfo &nfo, const char *name) {
+-    const std::string error = format("Encountered unsupported chunk: ") << name << " [version: " << nfo.version << ", size: " << nfo.size << "]";
++    const std::string error = format() << "Encountered unsupported chunk: " << name << " [version: " << nfo.version << ", size: " << nfo.size << "]";
+ 
+     // we can recover if the chunk size was specified.
+     if (nfo.size != static_cast<unsigned int>(-1)) {
+@@ -956,7 +956,7 @@ void COBImporter::ReadPolH_Binary(COB::Scene &out, StreamReaderLE &reader, const
+ 
+     out.nodes.push_back(std::shared_ptr<Mesh>(new Mesh()));
+     Mesh &msh = (Mesh &)(*out.nodes.back().get());
+-    msh = nfo;
++    static_cast<ChunkInfo &>(msh) = nfo;
+ 
+     ReadBasicNodeInfo_Binary(msh, reader, nfo);
+ 
+@@ -985,7 +985,7 @@ void COBImporter::ReadPolH_Binary(COB::Scene &out, StreamReaderLE &reader, const
+             // should output properly triangulated data even for polygons
+             // with holes. Test data specific to COB is needed to confirm it.
+             if (msh.faces.empty()) {
+-                ThrowException(format("A hole is the first entity in the `PolH` chunk with id ") << nfo.id);
++                ThrowException(format() << "A hole is the first entity in the `PolH` chunk with id " << nfo.id);
+             }
+         } else
+             msh.faces.emplace_back();
+@@ -1042,7 +1042,7 @@ void COBImporter::ReadMat1_Binary(COB::Scene &out, StreamReaderLE &reader, const
+ 
+     out.materials.emplace_back();
+     Material &mat = out.materials.back();
+-    mat = nfo;
++    static_cast<ChunkInfo &>(mat) = nfo;
+ 
+     mat.matnum = reader.GetI2();
+     switch (reader.GetI1()) {
+@@ -1143,7 +1143,7 @@ void COBImporter::ReadCame_Binary(COB::Scene &out, StreamReaderLE &reader, const
+ 
+     out.nodes.push_back(std::shared_ptr<Camera>(new Camera()));
+     Camera &msh = (Camera &)(*out.nodes.back().get());
+-    msh = nfo;
++    static_cast<ChunkInfo &>(msh) = nfo;
+ 
+     ReadBasicNodeInfo_Binary(msh, reader, nfo);
+ 
+@@ -1165,7 +1165,7 @@ void COBImporter::ReadLght_Binary(COB::Scene &out, StreamReaderLE &reader, const
+ 
+     out.nodes.push_back(std::shared_ptr<Light>(new Light()));
+     Light &msh = (Light &)(*out.nodes.back().get());
+-    msh = nfo;
++    static_cast<ChunkInfo &>(msh) = nfo;
+ 
+     ReadBasicNodeInfo_Binary(msh, reader, nfo);
+ }
+@@ -1180,7 +1180,7 @@ void COBImporter::ReadGrou_Binary(COB::Scene &out, StreamReaderLE &reader, const
+ 
+     out.nodes.push_back(std::make_shared<Group>());
+     Group &msh = (Group &)(*out.nodes.back().get());
+-    msh = nfo;
++    static_cast<ChunkInfo &>(msh) = nfo;
+ 
+     ReadBasicNodeInfo_Binary(msh, reader, nfo);
+ }
+diff --git a/code/AssetLib/FBX/FBXConverter.cpp b/code/AssetLib/FBX/FBXConverter.cpp
+index 89cd450..0bf0547 100644
+--- a/code/AssetLib/FBX/FBXConverter.cpp
++++ b/code/AssetLib/FBX/FBXConverter.cpp
+@@ -941,7 +941,7 @@ void FBXConverter::SetupNodeMetadata(const Model &model, aiNode &nd) {
+     int index = 0;
+ 
+     // find user defined properties (3ds Max)
+-    data->Set(index++, "UserProperties", aiString(PropertyGet<std::string>(props, "UDP3DSMAX", "")));
++    data->Set(index++, "UserProperties", aiString(PropertyGet<std::string>(props, "UDP3DSMAX", std::string())));
+     // preserve the info that a node was marked as Null node in the original file.
+     data->Set(index++, "IsNull", model.IsNull() ? true : false);
+ 
+diff --git a/code/AssetLib/Irr/IRRShared.h b/code/AssetLib/Irr/IRRShared.h
+index 633b7c4..a9c35f3 100644
+--- a/code/AssetLib/Irr/IRRShared.h
++++ b/code/AssetLib/Irr/IRRShared.h
+@@ -67,17 +67,17 @@ protected:
+     /** @brief Data structure for a simple name-value property
+      */
+     template <class T>
+-    struct Property {
++    struct IrrProperty {
+         std::string name;
+         T value;
+     };
+ 
+-    typedef Property<uint32_t> HexProperty;
+-    typedef Property<std::string> StringProperty;
+-    typedef Property<bool> BoolProperty;
+-    typedef Property<float> FloatProperty;
+-    typedef Property<aiVector3D> VectorProperty;
+-    typedef Property<int> IntProperty;
++    typedef IrrProperty<uint32_t> HexProperty;
++    typedef IrrProperty<std::string> StringProperty;
++    typedef IrrProperty<bool> BoolProperty;
++    typedef IrrProperty<float> FloatProperty;
++    typedef IrrProperty<aiVector3D> VectorProperty;
++    typedef IrrProperty<int> IntProperty;
+ 
+     /// XML reader instance
+     XmlParser mParser;
+diff --git a/code/AssetLib/glTF/glTFAsset.h b/code/AssetLib/glTF/glTFAsset.h
+index dd79847..b31b86c 100644
+--- a/code/AssetLib/glTF/glTFAsset.h
++++ b/code/AssetLib/glTF/glTFAsset.h
+@@ -508,7 +508,7 @@ struct Camera : public Object {
+     };
+ 
+     Type type;
+-    struct Perspective {
++    struct PerspectiveData {
+         float aspectRatio; //!<The floating - point aspect ratio of the field of view. (0 = undefined = use the canvas one)
+         float yfov; //!<The floating - point vertical field of view in radians. (required)
+         float zfar; //!<The floating - point distance to the far clipping plane. (required)
+@@ -522,7 +522,7 @@ struct Camera : public Object {
+         float znear; //! The floating-point distance to the near clipping plane. (required)
+     };
+     union {
+-        struct Perspective perspective;
++        struct PerspectiveData perspective;
+         struct Ortographic ortographic;
+     };
+ 
+diff --git a/code/AssetLib/glTF/glTFAsset.inl b/code/AssetLib/glTF/glTFAsset.inl
+index 7a8304f..c3befd2 100644
+--- a/code/AssetLib/glTF/glTFAsset.inl
++++ b/code/AssetLib/glTF/glTFAsset.inl
+@@ -629,7 +629,7 @@ inline void Material::Read(Value &material, Asset &r) {
+ }
+ 
+ namespace {
+-void SetVector(vec4 &v, float x, float y, float z, float w) {
++inline void SetVector(vec4 &v, float x, float y, float z, float w) {
+     v[0] = x;
+     v[1] = y;
+     v[2] = z;
+diff --git a/code/AssetLib/glTF2/glTF2Asset.inl b/code/AssetLib/glTF2/glTF2Asset.inl
+index 6b01359..8326a9c 100644
+--- a/code/AssetLib/glTF2/glTF2Asset.inl
++++ b/code/AssetLib/glTF2/glTF2Asset.inl
+@@ -174,14 +174,14 @@ inline void CopyData(size_t count, const uint8_t *src, size_t src_stride,
+     }
+ }
+ 
+-void SetVector(vec4 &v, const float (&in)[4]) {
++inline void SetVector(vec4 &v, const float (&in)[4]) {
+     v[0] = in[0];
+     v[1] = in[1];
+     v[2] = in[2];
+     v[3] = in[3];
+ }
+ 
+-void SetVector(vec3 &v, const float (&in)[3]) {
++inline void SetVector(vec3 &v, const float (&in)[3]) {
+     v[0] = in[0];
+     v[1] = in[1];
+     v[2] = in[2];
+diff --git a/test/CMakeLists.txt b/test/CMakeLists.txt
+index fe05e24..5130ad1 100644
+--- a/test/CMakeLists.txt
++++ b/test/CMakeLists.txt
+@@ -262,12 +262,9 @@ IF(ASSIMP_HUNTER_ENABLED)
+   hunter_add_package(RapidJSON)
+   find_package(RapidJSON CONFIG REQUIRED)
+ ELSE()
+-  INCLUDE_DIRECTORIES("../contrib/rapidjson/include")
++  find_path(RAPIDJSON_INCLUDE_DIRS rapidjson/document.h REQUIRED)
++  INCLUDE_DIRECTORIES(${RAPIDJSON_INCLUDE_DIRS})  # also pugixml
+   ADD_DEFINITIONS( -DRAPIDJSON_HAS_STDSTRING=1)
+-  option( ASSIMP_RAPIDJSON_NO_MEMBER_ITERATOR "Suppress rapidjson warning on MSVC (NOTE: breaks android build)" ON )
+-  if(ASSIMP_RAPIDJSON_NO_MEMBER_ITERATOR)
+-    ADD_DEFINITIONS( -DRAPIDJSON_NOMEMBERITERATORCLASS )
+-  endif()
+ ENDIF()
+ 
+ IF (ASSIMP_BUILD_DRACO)

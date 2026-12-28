@@ -1,0 +1,34 @@
+name: assimp-ftlc
+on:
+  push:
+    branches: [assimp-ftlc]
+    paths: ['assimp-ftlc/**', '.github/workflows/assimp-ftlc.yml']
+permissions:
+  contents: read
+concurrency: {group: assimp-ftlc, cancel-in-progress: true}
+defaults:
+  run: {shell: bash}
+jobs:
+  build:
+    name: ${{ matrix.kind }} ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-15, windows-2025]
+        kind: [ftlc, native]
+    steps:
+      - run: git config --global core.autocrlf false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: {persist-credentials: false}
+      - name: Install Ninja and llvm-ar (macOS)
+        if: runner.os == 'macOS'
+        run: |
+          command -v ninja || brew install -q ninja
+          ls /opt/homebrew/opt/llvm*/bin/llvm-ar || brew install -q llvm
+      - name: Build assimp and run its tests
+        run: bash assimp-ftlc/run.sh ${{ matrix.kind }}
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with: {name: 'out-${{ matrix.kind }}-${{ matrix.os }}', path: out}
