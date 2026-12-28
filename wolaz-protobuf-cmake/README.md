@@ -14,7 +14,8 @@ v1.0.4, at v1.0.6:
 
 1. ctest runs the tests that Bazel runs, conformance included;
 2. `wolaz_install_test` passes on Windows;
-3. the plugin links with MSVC when the build downloads protobuf.
+3. the plugin uses the MSVC runtime of the protobuf it links, so it links when
+   the build downloads protobuf, whatever `protobuf_MSVC_STATIC_RUNTIME` is.
 
 A last job builds v1.0.6 unpatched on Windows.
 

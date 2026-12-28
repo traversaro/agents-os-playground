@@ -1,4 +1,4 @@
-From 05c41c27b760f550a11d5c1f7a8da2a058c34da4 Mon Sep 17 00:00:00 2001
+From d2f815549cbb7ed61dd5e38c0457ee86198df71a Mon Sep 17 00:00:00 2001
 From: Claude <noreply@anthropic.com>
 Date: Fri, 25 Dec 2026 13:43:24 +0100
 Subject: [PATCH 1/3] CMake: run the Bazel test suite with ctest
@@ -11,22 +11,22 @@ aligned_alloc). cpp14_test needs protobuf's sources
 and the conformance tests also need protobuf's conformance_test_runner
 (WOLAZ_CONFORMANCE_TEST_RUNNER).
 ---
- CMakeLists.txt              |  13 ++++
- cmake/WolazTesting.cmake    | 114 ++++++++++++++++++++++++++++++++++++
- conformance/CMakeLists.txt  |  54 +++++++++++++++++
- runtime/test/CMakeLists.txt |   4 ++
- test/CMakeLists.txt         |  55 +++++++++++++++++
- 5 files changed, 240 insertions(+)
+ CMakeLists.txt              |  14 ++++
+ cmake/WolazTesting.cmake    | 137 ++++++++++++++++++++++++++++++++++++
+ conformance/CMakeLists.txt  |  54 ++++++++++++++
+ runtime/test/CMakeLists.txt |   6 ++
+ test/CMakeLists.txt         |  61 ++++++++++++++++
+ 5 files changed, 272 insertions(+)
  create mode 100644 cmake/WolazTesting.cmake
  create mode 100644 conformance/CMakeLists.txt
  create mode 100644 runtime/test/CMakeLists.txt
  create mode 100644 test/CMakeLists.txt
 
 diff --git a/CMakeLists.txt b/CMakeLists.txt
-index 477922e..451bdfe 100644
+index 477922e..61a5d51 100644
 --- a/CMakeLists.txt
 +++ b/CMakeLists.txt
-@@ -68,6 +68,19 @@ include(cmake/WolazGenerate.cmake)
+@@ -68,6 +68,20 @@ include(cmake/WolazGenerate.cmake)
  if(WOLAZ_BUILD_TESTS)
    enable_testing()
    add_subdirectory(cmake/test)
@@ -36,7 +36,8 @@ index 477922e..451bdfe 100644
 +    include(cmake/WolazTesting.cmake)
 +    add_subdirectory(runtime/test)
 +    add_subdirectory(test)
-+    if(WOLAZ_PROTOBUF_SOURCE_DIR AND WOLAZ_CONFORMANCE_TEST_RUNNER)
++    if(WOLAZ_PROTOBUF_SOURCE_DIR AND WOLAZ_CONFORMANCE_TEST_RUNNER
++       AND WOLAZ_TEST_LINK_PROTOBUF)
 +      add_subdirectory(conformance)
 +    else()
 +      message(STATUS "Wolaz: the conformance tests need "
@@ -48,10 +49,10 @@ index 477922e..451bdfe 100644
  if(WOLAZ_INSTALL)
 diff --git a/cmake/WolazTesting.cmake b/cmake/WolazTesting.cmake
 new file mode 100644
-index 0000000..c526481
+index 0000000..e53504c
 --- /dev/null
 +++ b/cmake/WolazTesting.cmake
-@@ -0,0 +1,114 @@
+@@ -0,0 +1,137 @@
 +# Helpers for Wolaz's own tests, the ones Bazel runs (WOLAZ_BUILD_TESTS with
 +# WOLAZ_BUILD_PLUGIN). They compare Wolaz with stock protobuf, so they need
 +# protobuf's CMake package or the protobuf the plugin build downloaded. Not
@@ -86,6 +87,29 @@ index 0000000..c526481
 +  set(_wolaz_test_protobuf_includes
 +      "${protobuf_SOURCE_DIR}/src" "${protobuf_BINARY_DIR}/src"
 +      "${protobuf_SOURCE_DIR}/third_party/utf8_range")
++endif()
++
++# With MSVC, a protobuf built in this build may use another runtime than the
++# rest of the build: the static one, by default (see plugin/CMakeLists.txt).
++# The tests that link protobuf also link wolaz::runtime, so they need both to
++# match.
++set(WOLAZ_TEST_LINK_PROTOBUF ON)
++if(MSVC AND TARGET libprotobuf)
++  set(_wolaz_default_msvc_runtime "MultiThreaded$<$<CONFIG:Debug>:Debug>DLL")
++  get_target_property(_wolaz_protobuf_rt libprotobuf MSVC_RUNTIME_LIBRARY)
++  get_target_property(_wolaz_runtime_rt wolaz MSVC_RUNTIME_LIBRARY)
++  foreach(var _wolaz_protobuf_rt _wolaz_runtime_rt)
++    if(NOT ${var})
++      set(${var} "${_wolaz_default_msvc_runtime}")
++    endif()
++  endforeach()
++  if(NOT _wolaz_protobuf_rt STREQUAL _wolaz_runtime_rt)
++    set(WOLAZ_TEST_LINK_PROTOBUF OFF)
++    message(STATUS "Wolaz: the tests that link protobuf need protobuf's MSVC "
++                   "runtime (${_wolaz_protobuf_rt}) to match the build's "
++                   "(${_wolaz_runtime_rt}). Set protobuf_MSVC_STATIC_RUNTIME "
++                   "or CMAKE_MSVC_RUNTIME_LIBRARY to run them.")
++  endif()
 +endif()
 +
 +if(NOT COMMAND protobuf_generate)
@@ -228,20 +252,22 @@ index 0000000..eb190cd
 +  failure_list_wolaz_encode.txt)
 diff --git a/runtime/test/CMakeLists.txt b/runtime/test/CMakeLists.txt
 new file mode 100644
-index 0000000..116c07c
+index 0000000..1492db2
 --- /dev/null
 +++ b/runtime/test/CMakeLists.txt
-@@ -0,0 +1,4 @@
+@@ -0,0 +1,6 @@
 +# As runtime/test/BUILD.bazel. See cmake/WolazTesting.cmake.
-+wolaz_test(runtime_test
-+  SOURCES runtime_test.cpp
-+  LIBS wolaz::runtime protobuf::libprotobuf)
++if(WOLAZ_TEST_LINK_PROTOBUF)
++  wolaz_test(runtime_test
++    SOURCES runtime_test.cpp
++    LIBS wolaz::runtime protobuf::libprotobuf)
++endif()
 diff --git a/test/CMakeLists.txt b/test/CMakeLists.txt
 new file mode 100644
-index 0000000..0da5974
+index 0000000..8359164
 --- /dev/null
 +++ b/test/CMakeLists.txt
-@@ -0,0 +1,55 @@
+@@ -0,0 +1,61 @@
 +# As test/BUILD.bazel. See cmake/WolazTesting.cmake.
 +#
 +# The tests include "test/<name>.wolaz.hpp" and "test/<name>.pb.h", so the
@@ -251,28 +277,34 @@ index 0000000..0da5974
 +  wolaz_test_wolaz_proto(${proto}_wolaz_proto
 +    PROTOS "${CMAKE_CURRENT_SOURCE_DIR}/${proto}.proto"
 +    IMPORT_DIRS "${PROJECT_SOURCE_DIR}")
-+  wolaz_test_cc_proto(${proto}_cc_proto
-+    PROTOS "${CMAKE_CURRENT_SOURCE_DIR}/${proto}.proto"
-+    IMPORT_DIRS "${PROJECT_SOURCE_DIR}")
 +endforeach()
 +
-+wolaz_test(example_test
-+  SOURCES example_test.cpp
-+  LIBS example_cc_proto example_wolaz_proto)
-+wolaz_test(road_testwork_decode
-+  SOURCES road_testwork_decode.cpp
-+  LIBS road_testwork_cc_proto road_testwork_wolaz_proto)
-+wolaz_test(road_testwork_encode
-+  SOURCES road_testwork_encode.cpp
-+  LIBS road_testwork_cc_proto road_testwork_wolaz_proto)
++# The tests that compare with stock protobuf. See WOLAZ_TEST_LINK_PROTOBUF.
++if(WOLAZ_TEST_LINK_PROTOBUF)
++  foreach(proto IN ITEMS example road_testwork)
++    wolaz_test_cc_proto(${proto}_cc_proto
++      PROTOS "${CMAKE_CURRENT_SOURCE_DIR}/${proto}.proto"
++      IMPORT_DIRS "${PROJECT_SOURCE_DIR}")
++  endforeach()
 +
-+# allocation_test replaces operator new with aligned_alloc(), which MSVC's C
-+# library does not have.
-+if(NOT MSVC)
-+  wolaz_test(allocation_test
-+    SOURCES allocation_test.cpp
-+    LIBS example_cc_proto example_wolaz_proto
-+         road_testwork_cc_proto road_testwork_wolaz_proto)
++  wolaz_test(example_test
++    SOURCES example_test.cpp
++    LIBS example_cc_proto example_wolaz_proto)
++  wolaz_test(road_testwork_decode
++    SOURCES road_testwork_decode.cpp
++    LIBS road_testwork_cc_proto road_testwork_wolaz_proto)
++  wolaz_test(road_testwork_encode
++    SOURCES road_testwork_encode.cpp
++    LIBS road_testwork_cc_proto road_testwork_wolaz_proto)
++
++  # allocation_test replaces operator new with aligned_alloc(), which MSVC's C
++  # library does not have.
++  if(NOT MSVC)
++    wolaz_test(allocation_test
++      SOURCES allocation_test.cpp
++      LIBS example_cc_proto example_wolaz_proto
++           road_testwork_cc_proto road_testwork_wolaz_proto)
++  endif()
 +endif()
 +
 +# Links no stock protobuf, which needs C++17, so it needs the conformance
@@ -301,7 +333,7 @@ index 0000000..0da5974
 2.43.0
 
 
-From aebc67255f69f359c5a3fdcf61c3481ba0fce351 Mon Sep 17 00:00:00 2001
+From 1a73f5e769bc5cf317651935de9eb70191225955 Mon Sep 17 00:00:00 2001
 From: Claude <noreply@anthropic.com>
 Date: Mon, 28 Dec 2026 03:05:03 +0100
 Subject: [PATCH 2/3] CMake: fix wolaz_install_test on Windows
@@ -378,33 +410,45 @@ index 462a080..2530c50 100644
 2.43.0
 
 
-From d70a5cc34d37a3627f248321241aa012367232f2 Mon Sep 17 00:00:00 2001
+From 1be750cf94bbd31c0dc24d9e68fcd3a9e0cc870e Mon Sep 17 00:00:00 2001
 From: Claude <noreply@anthropic.com>
-Date: Fri, 25 Dec 2026 13:57:46 +0100
-Subject: [PATCH 3/3] CMake: build a downloaded protobuf with MSVC's DLL
- runtime
+Date: Mon, 28 Dec 2026 03:37:34 +0100
+Subject: [PATCH 3/3] CMake: the plugin uses the MSVC runtime of the protobuf
+ it links
 
-protobuf defaults to the static runtime, so the plugin, built with CMake's
-default DLL runtime, did not link with MSVC (LNK2038, LNK1169).
+A protobuf built in the same build, such as the downloaded one, builds
+itself and Abseil with the runtime that protobuf_MSVC_STATIC_RUNTIME
+selects, static by default for a static build. The plugin got CMake's
+default, the DLL runtime, and did not link (LNK2038, LNK1169). It now
+takes the runtime from protobuf's libprotobuf target.
 ---
- plugin/CMakeLists.txt | 4 ++++
- 1 file changed, 4 insertions(+)
+ plugin/CMakeLists.txt | 13 +++++++++++++
+ 1 file changed, 13 insertions(+)
 
 diff --git a/plugin/CMakeLists.txt b/plugin/CMakeLists.txt
-index 049ac8d..6f8fc5e 100644
+index 049ac8d..ca77957 100644
 --- a/plugin/CMakeLists.txt
 +++ b/plugin/CMakeLists.txt
-@@ -18,6 +18,10 @@ if(NOT TARGET protobuf::libprotoc)
-     set(protobuf_BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
-     set(protobuf_BUILD_LIBPROTOC ON CACHE BOOL "" FORCE)
-     set(protobuf_INSTALL OFF CACHE BOOL "" FORCE)
-+    # protobuf builds itself and Abseil with MSVC's static runtime by default,
-+    # and the plugin, like the rest of the build, gets CMake's default, the
-+    # DLL runtime. The two cannot be linked together.
-+    set(protobuf_MSVC_STATIC_RUNTIME OFF CACHE BOOL "" FORCE)
-     FetchContent_Declare(
-       protobuf
-       URL "https://github.com/protocolbuffers/protobuf/releases/download/v${WOLAZ_PROTOBUF_VERSION}/protobuf-${WOLAZ_PROTOBUF_VERSION}.tar.gz"
+@@ -54,6 +54,19 @@ if(WOLAZ_FETCHED_PROTOBUF_INCLUDES)
+                              ${WOLAZ_FETCHED_PROTOBUF_INCLUDES})
+ endif()
+ target_compile_features(protoc-gen-wolaz PRIVATE cxx_std_17)
++# A protobuf built in this build, such as the downloaded one, builds itself
++# and Abseil with the MSVC runtime that its protobuf_MSVC_STATIC_RUNTIME
++# option selects: the static one by default, for a static build. The plugin
++# links them, so it uses the same runtime. (The option is read from protobuf's
++# target, not as a variable: protobuf sets it only in its own directory, and a
++# shared build ignores it.)
++if(MSVC AND TARGET libprotobuf)
++  get_target_property(_wolaz_protobuf_msvc_runtime libprotobuf MSVC_RUNTIME_LIBRARY)
++  if(_wolaz_protobuf_msvc_runtime)
++    set_property(TARGET protoc-gen-wolaz
++                 PROPERTY MSVC_RUNTIME_LIBRARY "${_wolaz_protobuf_msvc_runtime}")
++  endif()
++endif()
+ # libprotoc's headers raise -Wunused-parameter, which we do not control.
+ target_compile_options(protoc-gen-wolaz PRIVATE ${WOLAZ_WARNING_FLAGS}
+   $<$<CXX_COMPILER_ID:GNU,Clang>:-Wno-unused-parameter>)
 -- 
 2.43.0
 
