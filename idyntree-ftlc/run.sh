@@ -13,8 +13,8 @@ if [ "$kind" = ftlc ]; then
   want=$(tr -d '\r' < "$here/ftlc-checksums.txt" | awk -v f="$f" '$2==f{print $1}'); got=$( (sha256sum "$f" 2>/dev/null || shasum -a 256 "$f") | awk '{print $1}' | tr -d '\\')
   [ -n "$want" ] && [ "$want" = "$got" ] || { echo "checksum of $f does not match"; exit 1; }
   mv "$f" "$FTLC"; chmod +x "$FTLC"; "$FTLC" --version
-  # FTLC cannot read the long member names of macOS's own ar, so use GNU ar there
-  FTLC_AR=$(command -v ar); [ $os != macos ] || FTLC_AR=$(brew --prefix binutils)/bin/ar
+  # FTLC cannot read the long member names of macOS's own ar, so use llvm-ar there
+  FTLC_AR=$(command -v ar); [ $os != macos ] || FTLC_AR=$(ls -d /opt/homebrew/opt/llvm*/bin/llvm-ar | head -1)
   [ $os != windows ] || { FTLC_AR=$(cygpath -m "$FTLC_AR"); FTLC_AR=${FTLC_AR%.exe}.exe; }; export FTLC_AR; echo "ar: $FTLC_AR"
   T=ftlc; extra=(-GNinja "-DVCPKG_CHAINLOAD_TOOLCHAIN_FILE=$here/triplets/ftlc-toolchain.cmake")
 else

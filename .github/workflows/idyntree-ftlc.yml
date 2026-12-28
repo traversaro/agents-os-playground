@@ -22,9 +22,11 @@ jobs:
       - run: git config --global core.autocrlf false
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: {persist-credentials: false}
-      - name: Install Ninja and GNU ar (macOS)
+      - name: Install Ninja and llvm-ar (macOS)
         if: runner.os == 'macOS'
-        run: brew install -q ninja binutils
+        run: |
+          command -v ninja || brew install -q ninja
+          ls /opt/homebrew/opt/llvm*/bin/llvm-ar || brew install -q llvm
       - name: Build iDynTree and run its tests
         run: bash idyntree-ftlc/run.sh ${{ matrix.kind }}
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
