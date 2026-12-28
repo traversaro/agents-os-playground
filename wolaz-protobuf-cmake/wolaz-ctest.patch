@@ -1,7 +1,7 @@
-From 72f7ba16dba8722529deda021e28b34a3bf89aca Mon Sep 17 00:00:00 2001
+From 05c41c27b760f550a11d5c1f7a8da2a058c34da4 Mon Sep 17 00:00:00 2001
 From: Claude <noreply@anthropic.com>
 Date: Fri, 25 Dec 2026 13:43:24 +0100
-Subject: [PATCH 1/4] CMake: run the Bazel test suite with ctest
+Subject: [PATCH 1/3] CMake: run the Bazel test suite with ctest
 
 With WOLAZ_BUILD_TESTS and WOLAZ_BUILD_PLUGIN, register the tests that
 Bazel runs: runtime_test, example_test, road_testwork_decode,
@@ -23,7 +23,7 @@ and the conformance tests also need protobuf's conformance_test_runner
  create mode 100644 test/CMakeLists.txt
 
 diff --git a/CMakeLists.txt b/CMakeLists.txt
-index 7cefe2e..f5ef1f6 100644
+index 477922e..451bdfe 100644
 --- a/CMakeLists.txt
 +++ b/CMakeLists.txt
 @@ -68,6 +68,19 @@ include(cmake/WolazGenerate.cmake)
@@ -301,86 +301,24 @@ index 0000000..0da5974
 2.43.0
 
 
-From 8705dc5a71e634370224e046be38d398ef4ce0f9 Mon Sep 17 00:00:00 2001
+From aebc67255f69f359c5a3fdcf61c3481ba0fce351 Mon Sep 17 00:00:00 2001
 From: Claude <noreply@anthropic.com>
-Date: Fri, 25 Dec 2026 13:43:25 +0100
-Subject: [PATCH 2/4] allocation_test: keep the counter's own check from being
- optimized away
-
-The compiler may remove a new-expression whose result is only deleted, so
-with optimization test_counter_counts saw no allocation. Storing the
-pointer in a volatile variable keeps it.
----
- test/allocation_test.cpp | 5 ++++-
- 1 file changed, 4 insertions(+), 1 deletion(-)
-
-diff --git a/test/allocation_test.cpp b/test/allocation_test.cpp
-index 7a77f1f..23e5525 100644
---- a/test/allocation_test.cpp
-+++ b/test/allocation_test.cpp
-@@ -306,7 +306,10 @@ void test_encode_does_not_allocate() {
- 
- // The counter itself works.
- void test_counter_counts() {
--  CHECK(allocations_during([] { delete new int(1); }) > 0);
-+  CHECK(allocations_during([] {
-+    int* volatile p = new int(1);
-+    delete p;
-+  }) > 0);
-   CHECK(allocations_during([] {
-           std::vector<int> v(1000);
-           static_cast<void>(v);
--- 
-2.43.0
-
-
-From d53d9bd72b25dfb1e7b24a4e10fff9c370af70d4 Mon Sep 17 00:00:00 2001
-From: Claude <noreply@anthropic.com>
-Date: Fri, 25 Dec 2026 13:56:40 +0100
-Subject: [PATCH 3/4] CMake: fix wolaz_generate() with Make and Visual Studio,
- and the install test on Windows
-
-wolaz_generate() created PROTOC_OUT_DIR only when it ran protoc itself.
-Through protobuf_generate(), protoc failed when the directory did not
-exist, as with the Unix Makefiles and Visual Studio generators, which
-unlike Ninja do not create the directories of a command's outputs.
+Date: Mon, 28 Dec 2026 03:05:03 +0100
+Subject: [PATCH 2/3] CMake: fix wolaz_install_test on Windows
 
 installed_files_golden.txt named the library libwolaz.a and the plugin
 protoc-gen-wolaz, which on Windows are wolaz.lib and protoc-gen-wolaz.exe.
 ---
- cmake/WolazGenerate.cmake             | 4 +++-
  cmake/test/CMakeLists.txt             | 3 +++
  cmake/test/check_install.cmake        | 7 +++++--
  cmake/test/installed_files_golden.txt | 8 +++++---
- 4 files changed, 16 insertions(+), 6 deletions(-)
+ 3 files changed, 13 insertions(+), 5 deletions(-)
 
-diff --git a/cmake/WolazGenerate.cmake b/cmake/WolazGenerate.cmake
-index 326abd8..fe96490 100644
---- a/cmake/WolazGenerate.cmake
-+++ b/cmake/WolazGenerate.cmake
-@@ -94,6 +94,9 @@ function(wolaz_generate)
-   endif()
- 
-   _wolaz_find_tools(protoc plugin plugin_dep)
-+  # protoc does not create its output directory, and only some generators
-+  # (Ninja) create the directories of a command's outputs.
-+  file(MAKE_DIRECTORY "${arg_PROTOC_OUT_DIR}")
- 
-   set(import_dirs)
-   set(import_args)
-@@ -148,7 +151,6 @@ function(wolaz_generate)
-       # rebuilt plugin would not regenerate the headers without this.
-       DEPENDENCIES ${plugin_dep})
-   else()
--    file(MAKE_DIRECTORY "${arg_PROTOC_OUT_DIR}")
-     list(LENGTH proto_files count)
-     math(EXPR last "${count} - 1")
-     foreach(i RANGE ${last})
 diff --git a/cmake/test/CMakeLists.txt b/cmake/test/CMakeLists.txt
-index d4683cf..e94d797 100644
+index 8e0e475..0cbd461 100644
 --- a/cmake/test/CMakeLists.txt
 +++ b/cmake/test/CMakeLists.txt
-@@ -49,6 +49,9 @@ if(WOLAZ_INSTALL
+@@ -66,6 +66,9 @@ if(WOLAZ_INSTALL
               "-DBINDIR=${CMAKE_INSTALL_BINDIR}"
               "-DINCLUDEDIR=${CMAKE_INSTALL_INCLUDEDIR}"
               "-DHAS_PLUGIN=${has_plugin}"
@@ -440,10 +378,10 @@ index 462a080..2530c50 100644
 2.43.0
 
 
-From c1b243a522b429d8cdcc7ccb4016b372326907cd Mon Sep 17 00:00:00 2001
+From d70a5cc34d37a3627f248321241aa012367232f2 Mon Sep 17 00:00:00 2001
 From: Claude <noreply@anthropic.com>
 Date: Fri, 25 Dec 2026 13:57:46 +0100
-Subject: [PATCH 4/4] CMake: build a downloaded protobuf with MSVC's DLL
+Subject: [PATCH 3/3] CMake: build a downloaded protobuf with MSVC's DLL
  runtime
 
 protobuf defaults to the static runtime, so the plugin, built with CMake's

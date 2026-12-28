@@ -11,7 +11,7 @@ permissions:
   contents: read
 
 env:
-  WOLAZ_REF: 73dacf61b640fdace0311e6e9e7cbb04aeec4adc # v1.0.5
+  WOLAZ_REF: bb4e4f597d19c0bb16b39dc40917d6783bd24fb6 # v1.0.6
 
 jobs:
   # Against the conda-forge protobuf 36.2, with pixi: upstream's own test
@@ -95,6 +95,32 @@ jobs:
           cmake -S wolaz -B build -DCMAKE_BUILD_TYPE=Release
           -DWOLAZ_BUILD_PLUGIN=ON -DWOLAZ_BUILD_TESTS=ON -DWOLAZ_FETCH_PROTOBUF=ON
           -DWOLAZ_WARNINGS_AS_ERRORS=ON
+      - name: Build
+        run: cmake --build build --config Release --parallel 4
+      - name: Test
+        run: ctest --test-dir build -C Release --output-on-failure
+
+  # Unpatched, to show whether the plugin links with MSVC when the build
+  # downloads protobuf.
+  unpatched-windows:
+    name: unpatched, download protobuf, windows-latest
+    runs-on: windows-latest
+    timeout-minutes: 90
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - run: git config --global core.autocrlf false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: woven-by-toyota/wolaz-protobuf
+          ref: ${{ env.WOLAZ_REF }}
+          path: wolaz
+          persist-credentials: false
+      - name: Configure
+        run: >
+          cmake -S wolaz -B build -DCMAKE_BUILD_TYPE=Release
+          -DWOLAZ_BUILD_PLUGIN=ON -DWOLAZ_BUILD_TESTS=ON -DWOLAZ_FETCH_PROTOBUF=ON
       - name: Build
         run: cmake --build build --config Release --parallel 4
       - name: Test
