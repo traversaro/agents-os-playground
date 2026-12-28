@@ -1,0 +1,22 @@
+--- a/Eigen/src/Core/util/XprHelper.h	2026-12-28 16:26:42.132631902 -0300
++++ b/Eigen/src/Core/util/XprHelper.h	2026-12-28 16:26:42.168701331 -0300
+@@ -990,11 +990,17 @@
+ struct block_xpr_helper<const Block<XprType, BlockRows, BlockCols, InnerPanel>>
+     : block_xpr_helper<Block<XprType, BlockRows, BlockCols, InnerPanel>> {};
+ 
++template <typename Derived>
++std::true_type is_matrix_base_test(const MatrixBase<Derived>*);
++std::false_type is_matrix_base_test(...);
+ template <typename XprType>
+-struct is_matrix_base_xpr : std::is_base_of<MatrixBase<remove_all_t<XprType>>, remove_all_t<XprType>> {};
++struct is_matrix_base_xpr : decltype(is_matrix_base_test(static_cast<remove_all_t<XprType>*>(nullptr))) {};
+ 
++template <typename Derived>
++std::true_type is_permutation_base_test(const PermutationBase<Derived>*);
++std::false_type is_permutation_base_test(...);
+ template <typename XprType>
+-struct is_permutation_base_xpr : std::is_base_of<PermutationBase<remove_all_t<XprType>>, remove_all_t<XprType>> {};
++struct is_permutation_base_xpr : decltype(is_permutation_base_test(static_cast<remove_all_t<XprType>*>(nullptr))) {};
+ 
+ }  // end namespace internal
+ 
