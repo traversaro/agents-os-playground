@@ -277,6 +277,28 @@ index 6b01359..8326a9c 100644
      v[0] = in[0];
      v[1] = in[1];
      v[2] = in[2];
+diff --git a/contrib/Open3DGC/o3dgcTimer.h b/contrib/Open3DGC/o3dgcTimer.h
+index 43f87a4..3a7a7f1 100644
+--- a/contrib/Open3DGC/o3dgcTimer.h
++++ b/contrib/Open3DGC/o3dgcTimer.h
+@@ -31,7 +31,7 @@ THE SOFTWARE.
+ #define NOMINMAX
+ #endif
+ #include <windows.h>
+-#elif __APPLE__
++#elif defined(__APPLE__) && !defined(__FTLC__)
+ #include <mach/clock.h>
+ #include <mach/mach.h>
+ #else
+@@ -74,7 +74,7 @@ namespace o3dgc
+         LARGE_INTEGER m_freq;
+ 
+     };
+-#elif __APPLE__
++#elif defined(__APPLE__) && !defined(__FTLC__)
+     class Timer
+     {
+     public: 
 diff --git a/test/CMakeLists.txt b/test/CMakeLists.txt
 index fe05e24..5130ad1 100644
 --- a/test/CMakeLists.txt

@@ -47,6 +47,8 @@ echo "build exit code $brc, $((SECONDS-s)) s, failed steps: $(grep -c '^FAILED' 
 [ $brc = 0 ] || { grep -E 'error' "$O/build.log" | cut -c1-300 | sort | uniq -c | sort -rn | head -40; }
 echo "== test"
 U=$(find "$top/build" -type f \( -name unit -o -name unit.exe \) | head -1); [ -n "$U" ] || { echo "no test program"; exit 1; }
+# One test writes to /var/tmp. FTLC programs on Windows take the POSIX branch, so make that folder on the current drive.
+[ $os != windows ] || mkdir -p "${top%%:*}:/var/tmp"
 ( cd assimp/test && "$U" --gtest_output="xml:$O/tests.xml" > "$O/tests.log" 2>&1 ); trc=$?
 echo "test program exit code $trc"; grep -aE '^\[ *(PASSED|FAILED|SKIPPED) +\]|tests ran' "$O/tests.log" | sort -u
 [ $trc = 0 ] || { grep -aE -A8 'Failure$' "$O/tests.log" | head -80; tail -5 "$O/tests.log"; }

@@ -19,5 +19,8 @@ FTLC 0.5.2 does not build the original sources. These changes work around it:
 | At link, functions in an unnamed namespace of a header are "multiple definition" | glTFAsset.inl, glTF2Asset.inl | none yet |
 | At link, `using namespace` of a source file gets lost | 3DSExporter.cpp | none yet |
 | At link, static functions of miniz clash with the zlib ones | `ports/kubazip` | none yet |
+| On macOS, `mach/clock.h` does not exist | `contrib/Open3DGC/o3dgcTimer.h` | none yet |
+
+On Windows, FTLC programs see a POSIX system, so one test needs `/var/tmp`: `run.sh` creates it.
 
 The change to `test/CMakeLists.txt` is only about using vcpkg's RapidJSON, not about FTLC.
