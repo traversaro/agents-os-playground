@@ -25,6 +25,7 @@ endif()
 set(FTLC_AR_FORMAT "")
 if(CMAKE_HOST_SYSTEM_NAME STREQUAL "Darwin")
   set(FTLC_AR_FORMAT "--format=gnu ")  # llvm-ar; FTLC cannot read the long member names of the BSD format
+  set(CMAKE_RANLIB /usr/bin/true CACHE FILEPATH "")  # ranlib runs at install and would rewrite them in that format
 endif()
 foreach(lang C CXX)
   set(CMAKE_${lang}_ARCHIVE_CREATE "<CMAKE_AR> ${FTLC_AR_FORMAT}qcS <TARGET> <OBJECTS>")
