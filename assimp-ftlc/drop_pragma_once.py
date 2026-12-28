@@ -1,6 +1,6 @@
 """Remove '#pragma once' from the headers that also have an include guard.
 
-FTLC 0.5.2 loses headers when it merges files, if a header has both.
+FTLC 0.5.3 loses headers when it merges files, if a header has both.
 """
 import re, sys
 from pathlib import Path
