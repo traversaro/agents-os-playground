@@ -83,7 +83,8 @@ jobs:
             args: -Dprotobuf_MSVC_STATIC_RUNTIME=OFF
           - os: windows-latest
             runtime: static
-            args: -Dprotobuf_MSVC_STATIC_RUNTIME=ON -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded
+            # The value protobuf uses, quoted for bash.
+            args: '-Dprotobuf_MSVC_STATIC_RUNTIME=ON "-DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded$<$<CONFIG:Debug>:Debug>"'
     defaults:
       run:
         shell: bash
