@@ -6,4 +6,7 @@ for f in is_base_of ctor_specialization; do "$c" "$here/$f.cpp" -o "$w/$f.exe" >
 for d in archive-extern-template:w archive-eigen-sparse:f; do n=${d%:*} l=${d#*:}
   ( mkdir "$w/$n" && cd "$w/$n" && "$c" -I"$eigen" -c "$here/$n/$l.cpp" -o l.o && "$c" -I"$eigen" -c "$here/$n/main.cpp" -o main.o && "$ar" qcS libl.a l.o &&
     "$c" main.o libl.a -o x.exe && ./x.exe ) > "$w/log" 2>&1; say $n $?; done
+# An archive made by the system's own ar, with a member name longer than 16 characters
+n=archive-long-name; ( mkdir "$w/$n" && cd "$w/$n" && echo 'int f(void) { return 0; }' > f.c && echo 'int f(void); int main(void) { return f(); }' > m.c &&
+  "$c" -c f.c -o a_rather_long_member_name.o && "$c" -c m.c -o m.o && ar qcS libf.a a_rather_long_member_name.o && "$c" m.o libf.a -o x.exe && ./x.exe ) > "$w/log" 2>&1; say $n $?
 exit 0
