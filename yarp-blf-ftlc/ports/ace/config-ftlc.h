@@ -36,6 +36,7 @@
 #define ACE_LACKS_ISCTYPE
 #define ACE_LACKS_SBRK
 #define ACE_LACKS_BRK
+#ifndef __APPLE__ // Windows
 #define ACE_LACKS_FORK
 #define ACE_LACKS_SETSID
 #define ACE_LACKS_SETPGID
@@ -46,6 +47,7 @@
 #define ACE_LACKS_SETEGID
 #define ACE_LACKS_SETREUID
 #define ACE_LACKS_SETREGID
+#endif
 #endif
 // missing, without one
 #include <sys/select.h>

@@ -58,6 +58,8 @@ These are wrong with every compiler, but only FTLC, that compiles all the files 
 - YARP: `PortCoreInputUnit::getRoute()` copies strings while `run()` assigns them in another thread (Valgrind's drd shows it with GCC). `run::RunTest`
   ends with a double free in about 1 of 80 runs with FTLC; 160 runs with GCC pass. The CI repeats that test,
   and `VectorsCollectionTestUnitTests` of BLF, that crashed in 1 of 4 runs on Windows when a connection was closed (not investigated).
+- YARP: with static libraries, about 100 of the 220 tests are skipped with every compiler, because the tests look for the `.ini` files of the plugins,
+  and a static YARP has none. The patch changes `tests/harness.h` to run them.
 - YARP: `IAmplifierControl.h` does not include `ReturnValue.h` (an error also with GCC, if it is included first).
 - manif: `impl/eigen.h` uses `assert` without `<cassert>`.
 - Eigen: on systems that it does not know, `EIGEN_ALLOCA` depends on the headers included before.

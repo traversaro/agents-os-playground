@@ -60,6 +60,7 @@ check() { # name ctest-options...: run the tests, one at a time because YARP's t
   local n=$1 k=""; shift; [ "${1:-}" != -R ] || k=-run; echo "== $n: test $*"
   # yarprun's test starts a program that is in the folder of the tests
   ( cd "build-$n"; export PATH="$PWD/bin:$PWD/bin/Release:$PATH"; ctest -C Release -j1 --timeout 300 --output-on-failure --output-junit "$O/$n-tests$k.xml" "$@" > "$O/$n-tests$k.log" 2>&1 ); trc=$?
+  echo "skipped: $(grep -acE 'Skipped +[0-9]' "$O/$n-tests$k.log")"
   grep -aE 'tests passed|\((Failed|Timeout|SEGFAULT|Not Run|Subprocess aborted|ILLEGAL|Exit code.*|Disabled)\)$' "$O/$n-tests$k.log"
   [ -z "${GITHUB_STEP_SUMMARY:-}" ] || echo "**$n $os $kind**: build exit $brc; $(grep -aE 'tests passed' "$O/$n-tests$k.log")" >> "$GITHUB_STEP_SUMMARY"; }
 
@@ -74,13 +75,15 @@ if [ "$what" = yarp ]; then
   build yarp yarp -DYARP_COMPILE_TESTS=ON "${common[@]}"; ok=$brc
   # idl::thrift::demo::* configures another project, that does not get the vcpkg paths and the compiler
   skip='^idl::thrift::demo::'
+  # these devices are not linked to a static YARP; controlBoard_nwc_yarp fails with GCC too
+  skip="$skip|^dev::(fakeDeviceWrapped|fakeDeviceUnwrapped|TestDeviceWGP1|TestDeviceWGP|controlBoard_nwc_yarp)$"
   # on macOS these fail on GitHub's machines, also with Apple's compiler: they check times and the priority of the packets
   [ $os != macos ] || skip="$skip|^os::(NetworkTest|PeriodicThreadTest|TimeTest|TimerTest)$"
   # with MSVC: PeriodicThreadTest checks times, and the AppParams tests of the manager remove a file that is still open
   [ "$os $kind" != "windows native" ] || skip="$skip|^os::PeriodicThreadTest$|^manager::AppParams(Failure|Save)Test$"
   # the patch disables the Mach code that gets the name of the process
-  [ "$os $kind" != "macos ftlc" ] || { skip="$skip|^os::PortCoreClientTest$"; ctest --test-dir build-yarp --timeout 300 -R '^os::PortCoreClientTest$' --output-on-failure | grep -a -A3 'FAILED:'; }
-  # programs of FTLC cannot fork on Windows (documented), and YARP's test harness puts D:/... in a list of paths separated by ":"
+  [ "$os $kind" != "macos ftlc" ] || { skip="$skip|^os::PortCoreClientTest$"; }
+  # on Windows programs of FTLC cannot fork (documented), and there is no /proc for the name of the process
   retry='^run::RunTest$'
   [ "$os $kind" != "windows ftlc" ] || { skip="$skip|^os::(PortCoreClientTest|PortTest::children exit status)$"; retry=; }
   # YARP has a data race (PortCoreInputUnit::getRoute and run) that sometimes ends this test with a double free: run it up to 3 times
