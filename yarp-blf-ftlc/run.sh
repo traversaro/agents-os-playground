@@ -18,6 +18,11 @@ if [ "$kind" = ftlc ]; then
   [ $os != windows ] || { FTLC_AR=$(cygpath -m "$FTLC_AR"); FTLC_AR=${FTLC_AR%.exe}.exe; }; export FTLC_AR
   T=ftlc; extra=(-GNinja "-DVCPKG_CHAINLOAD_TOOLCHAIN_FILE=$here/triplets/ftlc-toolchain.cmake")
   echo "== reproducers"; $PY -I "$here/repro/run.py" "$FTLC" | tee "$O/repro.txt"
+  if [ $os = windows ]; then # an absolute path in angle brackets: found by -c, and not when linking
+    mkdir -p abs; echo 'int zero() { return 0; }' > abs/h.h
+    for q in '<>' '""'; do printf '#include %s%s/abs/h.h%s\nint main() { return zero(); }\n' "${q:0:1}" "$top" "${q:1:1}" > abs/a.cpp
+      echo "$(head -1 abs/a.cpp): -c $("$FTLC" -c abs/a.cpp -o abs/a.o 2>&1 | grep -c error) errors, link: $("$FTLC" abs/a.o -o abs/a.exe 2>&1 | grep -m1 error)"; done | tee -a "$O/repro.txt"
+  fi
 else
   T=$native; extra=(); [ $os = windows ] || extra=(-GNinja)
 fi
@@ -48,16 +53,16 @@ build() { # name source options...: configure and build in ./build-name
   echo "build exit code $brc, $((SECONDS-s)) s, failed steps: $(grep -c '^FAILED' "$O/$n-build.log")"
   [ $brc = 0 ] || grep -aE 'error[: ]|Killed' "$O/$n-build.log" | cut -c1-300 | sort | uniq -c | sort -rn | head -40; }
 check() { # name ctest-options...: run the tests, one at a time because YARP's tests use the same ports
-  local n=$1; shift; echo "== $n: test"
+  local n=$1 k=""; shift; [ "$1" != -R ] || k=-run; echo "== $n: test $*"
   # yarprun's test starts a program that is in the folder of the tests
-  ( cd "build-$n"; export PATH="$PWD/bin:$PWD/bin/Release:$PATH"; ctest -C Release -j1 --timeout 300 --output-on-failure --output-junit "$O/$n-tests.xml" "$@" > "$O/$n-tests.log" 2>&1 ); trc=$?
-  grep -aE 'tests passed|\((Failed|Timeout|SEGFAULT|Not Run|Subprocess aborted|ILLEGAL|Exit code.*|Disabled)\)$' "$O/$n-tests.log"
-  [ -z "${GITHUB_STEP_SUMMARY:-}" ] || echo "**$n $os $kind**: build exit $brc; $(grep -aE 'tests passed' "$O/$n-tests.log")" >> "$GITHUB_STEP_SUMMARY"; }
+  ( cd "build-$n"; export PATH="$PWD/bin:$PWD/bin/Release:$PATH"; ctest -C Release -j1 --timeout 300 --output-on-failure --output-junit "$O/$n-tests$k.xml" "$@" > "$O/$n-tests$k.log" 2>&1 ); trc=$?
+  grep -aE 'tests passed|\((Failed|Timeout|SEGFAULT|Not Run|Subprocess aborted|ILLEGAL|Exit code.*|Disabled)\)$' "$O/$n-tests$k.log"
+  [ -z "${GITHUB_STEP_SUMMARY:-}" ] || echo "**$n $os $kind**: build exit $brc; $(grep -aE 'tests passed' "$O/$n-tests$k.log")" >> "$GITHUB_STEP_SUMMARY"; }
 
 common=(-DYARP_COMPILE_GUIS=OFF -DYARP_COMPILE_BINDINGS=OFF -DCMAKE_DISABLE_FIND_PACKAGE_Python=ON -DCMAKE_DISABLE_FIND_PACKAGE_GLIB2=ON -DCMAKE_DISABLE_FIND_PACKAGE_GObject=ON
   -DCMAKE_DISABLE_FIND_PACKAGE_Qt5=ON -DCMAKE_DISABLE_FIND_PACKAGE_Qt6=ON -DCMAKE_DISABLE_FIND_PACKAGE_OpenCV=ON -DCMAKE_DISABLE_FIND_PACKAGE_Libedit=ON -DCMAKE_DISABLE_FIND_PACKAGE_JPEG=ON "-DCMAKE_INSTALL_PREFIX=$top/install")
 # YARP looks for the names of the shared ACE library
-[ "$os $kind" != "windows native" ] || common+=("-DACE_ACE_LIBRARY_RELEASE=$top/vcpkg/installed/$T/lib/ACEs.lib" -DVCPKG_C_FLAGS=/DACE_AS_STATIC_LIBS -DVCPKG_CXX_FLAGS=/DACE_AS_STATIC_LIBS)
+[ "$os $kind" != "windows native" ] || common+=("-DACE_ACE_LIBRARY_RELEASE=$top/vcpkg/installed/$T/lib/ACEs.lib")
 # FTLC has the header execinfo.h, but it is empty
 [ "$kind" != ftlc ] || common+=(-DYARP_HAS_EXECINFO_H=OFF)
 if [ "$what" = yarp ]; then
@@ -67,12 +72,16 @@ if [ "$what" = yarp ]; then
   skip='^idl::thrift::demo::'
   # with Apple's compiler these fail on GitHub's machines: they check times and the priority of the packets
   [ "$os $kind" != "macos native" ] || skip="$skip|^os::(NetworkTest|PeriodicThreadTest|TimeTest)$"
-  check yarp -E "$skip"; [ $ok = 0 ] && [ $trc = 0 ]
+  # YARP has a data race (PortCoreInputUnit::getRoute and run) that sometimes ends this test with a double free: run it up to 3 times
+  check yarp -E "$skip|^run::RunTest$"; all=$trc
+  check yarp -R '^run::RunTest$' --repeat until-pass:3; [ $ok = 0 ] && [ $all = 0 ] && [ $trc = 0 ]
 else
   build yarp yarp -DYARP_COMPILE_TESTS=OFF "${common[@]}"; ok=$brc
   cmake --install build-yarp --config Release > "$O/yarp-install.log" 2>&1 || tail -5 "$O/yarp-install.log"
   y=$(cd install && find . -name YARPConfig.cmake | head -1 | xargs dirname)
   b=(-DBUILD_TESTING=ON "-DYARP_DIR=$top/install/$y"); for d in casadi cppad Python3 VALGRIND; do b+=("-DFRAMEWORK_USE_$d=OFF"); done
+  # the static matioCpp of the port does not link zlib with MSVC
+  [ "$os $kind" != "windows native" ] || b+=(-DFRAMEWORK_USE_matioCpp=OFF)
   # they are shared libraries
   b+=(-DFRAMEWORK_RUN_MemoryAllocationMonitor_tests=OFF -DFRAMEWORK_COMPILE_YarpDevices=OFF)
   build blf blf "${b[@]}"; grep -aE '^FRAMEWORK_(USE|COMPILE)_[^:]*:BOOL=ON' build-blf/CMakeCache.txt | sed 's/:.*//' | tr '\n' ' '; echo

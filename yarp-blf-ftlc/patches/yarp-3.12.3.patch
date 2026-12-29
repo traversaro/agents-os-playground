@@ -1,3 +1,55 @@
+diff --git a/cmake/template/yarp_plugin_RFModule.cpp.in b/cmake/template/yarp_plugin_RFModule.cpp.in
+index 17c2316..d15d55a 100644
+--- a/cmake/template/yarp_plugin_RFModule.cpp.in
++++ b/cmake/template/yarp_plugin_RFModule.cpp.in
+@@ -6,7 +6,7 @@
+ #include <yarp/conf/api.h>
+ #include <yarp/os/RFModuleFactory.h>
+ #include <yarp/os/SharedLibraryClass.h>
+-#include <@YARPPLUG_INCLUDE@>
++#include "@YARPPLUG_INCLUDE@" // not <>: on Windows FTLC does not find <D:/...> when it links
+ 
+ #ifdef YARP_STATIC_PLUGIN
+ #  define YARP_PLUGIN_IMPORT
+diff --git a/cmake/template/yarp_plugin_carrier.cpp.in b/cmake/template/yarp_plugin_carrier.cpp.in
+index 9c5b8f8..8156241 100644
+--- a/cmake/template/yarp_plugin_carrier.cpp.in
++++ b/cmake/template/yarp_plugin_carrier.cpp.in
+@@ -7,7 +7,7 @@
+ #include <yarp/conf/api.h>
+ #include <yarp/os/Carriers.h>
+ #include <yarp/os/SharedLibraryClass.h>
+-#include <@YARPPLUG_INCLUDE@>
++#include "@YARPPLUG_INCLUDE@" // not <>: on Windows FTLC does not find <D:/...> when it links
+ 
+ #ifdef YARP_STATIC_PLUGIN
+ #  define YARP_PLUGIN_IMPORT
+diff --git a/cmake/template/yarp_plugin_device.cpp.in b/cmake/template/yarp_plugin_device.cpp.in
+index 58cf50b..99f800d 100644
+--- a/cmake/template/yarp_plugin_device.cpp.in
++++ b/cmake/template/yarp_plugin_device.cpp.in
+@@ -7,7 +7,7 @@
+ #include <yarp/conf/api.h>
+ #include <yarp/os/SharedLibraryClass.h>
+ #include <yarp/dev/Drivers.h>
+-#include <@YARPPLUG_INCLUDE@>
++#include "@YARPPLUG_INCLUDE@" // not <>: on Windows FTLC does not find <D:/...> when it links
+ 
+ #ifdef YARP_STATIC_PLUGIN
+ #  define YARP_PLUGIN_IMPORT
+diff --git a/cmake/template/yarp_plugin_portmonitor.cpp.in b/cmake/template/yarp_plugin_portmonitor.cpp.in
+index 585f7b6..f9dba1a 100644
+--- a/cmake/template/yarp_plugin_portmonitor.cpp.in
++++ b/cmake/template/yarp_plugin_portmonitor.cpp.in
+@@ -6,7 +6,7 @@
+ 
+ #include <yarp/conf/api.h>
+ #include <yarp/os/SharedLibraryClass.h>
+-#include <@YARPPLUG_INCLUDE@>
++#include "@YARPPLUG_INCLUDE@" // not <>: on Windows FTLC does not find <D:/...> when it links
+ 
+ #ifdef YARP_STATIC_PLUGIN
+ #  define YARP_PLUGIN_IMPORT
 diff --git a/src/devices/messages/framegrabber_protocol/yarp/proto/framegrabber/FrameGrabberOf_Forwarder-inl.h b/src/devices/messages/framegrabber_protocol/yarp/proto/framegrabber/FrameGrabberOf_Forwarder-inl.h
 index 281528e..b8f8b61 100644
 --- a/src/devices/messages/framegrabber_protocol/yarp/proto/framegrabber/FrameGrabberOf_Forwarder-inl.h
@@ -120,6 +172,19 @@ index b2a2c2c..ce810df 100644
  }
  
  Matrix& operator*=(Matrix &M, const double k)
+diff --git a/src/libYARP_os/src/CMakeLists.txt b/src/libYARP_os/src/CMakeLists.txt
+index f1b313f..250472e 100644
+--- a/src/libYARP_os/src/CMakeLists.txt
++++ b/src/libYARP_os/src/CMakeLists.txt
+@@ -418,7 +418,7 @@ if(SKIP_ACE)
+   )
+ endif()
+ 
+-if(APPLE)
++if(APPLE AND NOT CMAKE_CXX_COMPILER MATCHES "ftlc") # it does not compile Objective-C++
+   target_sources(YARP_os
+     PRIVATE
+       ${YARP_os_IMPL_MACOS_HDRS}
 diff --git a/src/libYARP_os/src/yarp/os/Log.cpp b/src/libYARP_os/src/yarp/os/Log.cpp
 index b4a1fcb..34be2c1 100644
 --- a/src/libYARP_os/src/yarp/os/Log.cpp
@@ -223,6 +288,28 @@ index b4a1fcb..34be2c1 100644
                             const std::string_view id)
  {
      yarp::os::impl::LogPrivate::do_log(type, msg, file, line, func, systemtime, networktime, externaltime, comp, id);
+diff --git a/src/libYARP_os/src/yarp/os/Os.cpp b/src/libYARP_os/src/yarp/os/Os.cpp
+index e4a54ad..9be137c 100644
+--- a/src/libYARP_os/src/yarp/os/Os.cpp
++++ b/src/libYARP_os/src/yarp/os/Os.cpp
+@@ -23,7 +23,7 @@
+ #    endif
+ #endif
+ 
+-#if defined(__APPLE__)
++#if defined(__APPLE__) && !defined(__FTLC__)
+ #    include <yarp/os/impl/macos/MacOSAPI.h>
+ #endif
+ 
+@@ -109,7 +109,7 @@ char* yarp::os::getcwd(char* buf, size_t size)
+ 
+ void yarp::os::setEnergySavingModeState(bool enabled)
+ {
+-#if defined(__APPLE__)
++#if defined(__APPLE__) && !defined(__FTLC__)
+     static void* handle = 0;
+     if (!enabled && !handle) {
+         handle = disableAppNap();
 diff --git a/src/libYARP_os/src/yarp/os/Os.h b/src/libYARP_os/src/yarp/os/Os.h
 index 99f4ffc..4ff4267 100644
 --- a/src/libYARP_os/src/yarp/os/Os.h

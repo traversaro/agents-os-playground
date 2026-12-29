@@ -42,10 +42,14 @@ endif()
 if ("irrlicht" IN_LIST FEATURES)
     list(APPEND TOOL_NAMES_LIST idyntree-model-view)
 endif()
+if(NOT TARGET_TRIPLET STREQUAL "ftlc") # on Windows it looks for programs without .exe
 vcpkg_copy_tools(
     TOOL_NAMES ${TOOL_NAMES_LIST}
     AUTO_CLEAN
 )
+else()
+    file(REMOVE_RECURSE "${CURRENT_PACKAGES_DIR}/bin")
+endif()
 
 file(REMOVE_RECURSE
     "${CURRENT_PACKAGES_DIR}/debug/include"
