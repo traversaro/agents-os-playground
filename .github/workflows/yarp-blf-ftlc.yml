@@ -1,0 +1,35 @@
+name: yarp-blf-ftlc
+on:
+  push:
+    branches: [yarp-blf-ftlc]
+    paths: ['yarp-blf-ftlc/**', '.github/workflows/yarp-blf-ftlc.yml']
+permissions:
+  contents: read
+concurrency: {group: yarp-blf-ftlc, cancel-in-progress: true}
+defaults:
+  run: {shell: bash}
+jobs:
+  build:
+    name: ${{ matrix.what }} ${{ matrix.kind }} ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 180
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-15, windows-2025]
+        kind: [ftlc, native]
+        what: [yarp, blf]
+    steps:
+      - run: git config --global core.autocrlf false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: {persist-credentials: false}
+      - name: Install Ninja and llvm-ar (macOS)
+        if: runner.os == 'macOS'
+        run: |
+          command -v ninja || brew install -q ninja
+          ls /opt/homebrew/opt/llvm*/bin/llvm-ar || brew install -q llvm
+      - name: Build and run the tests
+        run: bash yarp-blf-ftlc/run.sh ${{ matrix.what }} ${{ matrix.kind }}
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with: {name: 'out-${{ matrix.what }}-${{ matrix.kind }}-${{ matrix.os }}', path: out}

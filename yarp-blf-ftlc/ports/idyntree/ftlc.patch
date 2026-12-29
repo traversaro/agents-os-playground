@@ -1,0 +1,228 @@
+diff --git a/src/core/src/SparseMatrix.cpp b/src/core/src/SparseMatrix.cpp
+index 0020d083..32389bea 100644
+--- a/src/core/src/SparseMatrix.cpp
++++ b/src/core/src/SparseMatrix.cpp
+@@ -59,13 +59,16 @@ template <iDynTree::MatrixStorageOrdering ordering> SparseMatrix<ordering>::~Spa
+ template <iDynTree::MatrixStorageOrdering ordering>
+ template <iDynTree::MatrixStorageOrdering otherOrdering>
+ SparseMatrix<ordering>::SparseMatrix(const SparseMatrix<otherOrdering>& other)
+-    : m_values(other.m_values)
+-    , m_innerIndices(other.m_innerIndices)
+-    , m_outerStarts(other.m_outerStarts)
+-    , m_allocatedSize(other.m_allocatedSize)
+-    , m_rows(other.m_rows)
+-    , m_columns(other.m_columns)
++    : m_allocatedSize(0)
++    , m_rows(other.rows())
++    , m_columns(other.columns())
+ {
++    // Only used with a different ordering: the same one goes to the copy constructor
++    iDynTree::Triplets oldTriplets;
++    oldTriplets.reserve(other.numberOfNonZeros());
++    oldTriplets.addSubMatrix(0, 0, other);
++
++    setFromTriplets(oldTriplets);
+ }
+ 
+ template <iDynTree::MatrixStorageOrdering ordering>
+@@ -472,20 +475,6 @@ template <> void SparseMatrix<iDynTree::RowMajor>::setFromTriplets(iDynTree::Tri
+     m_innerIndices.resize(innerIndex);
+ }
+ 
+-template <>
+-template <>
+-SparseMatrix<iDynTree::RowMajor>::SparseMatrix(const SparseMatrix<iDynTree::ColumnMajor>& other)
+-    : m_allocatedSize(0)
+-    , m_rows(other.rows())
+-    , m_columns(other.columns())
+-{
+-    iDynTree::Triplets oldTriplets;
+-    oldTriplets.reserve(other.numberOfNonZeros());
+-    oldTriplets.addSubMatrix(0, 0, other);
+-
+-    setFromTriplets(oldTriplets);
+-}
+-
+ template <>
+ template <>
+ SparseMatrix<iDynTree::RowMajor>&
+@@ -632,20 +621,6 @@ template <> void SparseMatrix<iDynTree::ColumnMajor>::setFromTriplets(iDynTree::
+     m_innerIndices.resize(innerIndex);
+ }
+ 
+-template <>
+-template <>
+-SparseMatrix<iDynTree::ColumnMajor>::SparseMatrix(const SparseMatrix<iDynTree::RowMajor>& other)
+-    : m_allocatedSize(0)
+-    , m_rows(other.rows())
+-    , m_columns(other.columns())
+-{
+-    iDynTree::Triplets oldTriplets;
+-    oldTriplets.reserve(other.numberOfNonZeros());
+-    oldTriplets.addSubMatrix(0, 0, other);
+-
+-    setFromTriplets(oldTriplets);
+-}
+-
+ template <>
+ template <>
+ SparseMatrix<iDynTree::ColumnMajor>&
+@@ -958,3 +933,7 @@ bool SparseMatrix<ordering>::ConstIterator::isValid() const
+ // MARK: - Explicit instantiation of available templates
+ template class iDynTree::SparseMatrix<iDynTree::RowMajor>;
+ template class iDynTree::SparseMatrix<iDynTree::ColumnMajor>;
++template iDynTree::SparseMatrix<iDynTree::RowMajor>::SparseMatrix(
++    const SparseMatrix<iDynTree::ColumnMajor>&);
++template iDynTree::SparseMatrix<iDynTree::ColumnMajor>::SparseMatrix(
++    const SparseMatrix<iDynTree::RowMajor>&);
+diff --git a/src/model/src/Sensors.cpp b/src/model/src/Sensors.cpp
+index eb41c038..d7ba6bbe 100644
+--- a/src/model/src/Sensors.cpp
++++ b/src/model/src/Sensors.cpp
+@@ -356,7 +356,7 @@ SensorsList::TypedIterator::reference SensorsList::TypedIterator::operator*() co
+ }
+ SensorsList::TypedIterator::pointer SensorsList::TypedIterator::operator->() const
+ {
+-    return internalIterator.operator->();
++    return &*internalIterator;
+ }
+ 
+ bool SensorsList::TypedIterator::isValid() const
+@@ -405,11 +405,11 @@ bool SensorsList::ConstTypedIterator::operator==(const SensorsList::TypedIterato
+ 
+ SensorsList::ConstTypedIterator::reference SensorsList::ConstTypedIterator::operator*() const
+ {
+-    return internalIterator.operator*();
++    return *internalIterator;
+ }
+ SensorsList::ConstTypedIterator::pointer SensorsList::ConstTypedIterator::operator->() const
+ {
+-    return internalIterator.operator->();
++    return &*internalIterator;
+ }
+ 
+ bool SensorsList::ConstTypedIterator::isValid() const
+@@ -477,7 +477,7 @@ SensorsList::Iterator::reference SensorsList::Iterator::operator*() const
+ }
+ SensorsList::Iterator::pointer SensorsList::Iterator::operator->() const
+ {
+-    return internalIterator.operator->();
++    return &*internalIterator;
+ }
+ 
+ bool SensorsList::Iterator::isValid() const
+@@ -560,7 +560,7 @@ SensorsList::ConstIterator::reference SensorsList::ConstIterator::operator*() co
+ }
+ SensorsList::ConstIterator::pointer SensorsList::ConstIterator::operator->() const
+ {
+-    return internalIterator.operator->();
++    return &*internalIterator;
+ }
+ 
+ bool SensorsList::ConstIterator::isValid() const
+diff --git a/src/optimalcontrol/CMakeLists.txt b/src/optimalcontrol/CMakeLists.txt
+index 09c60560..78488f61 100644
+--- a/src/optimalcontrol/CMakeLists.txt
++++ b/src/optimalcontrol/CMakeLists.txt
+@@ -79,7 +79,7 @@ endif()
+ list(APPEND OPTIMIZERS_HEADERS include/iDynTree/Optimizers/OsqpInterface.h)
+ if (IDYNTREE_USES_OSQPEIGEN)
+     list(APPEND OPTIMIZERS_SOURCES src/OsqpInterface.cpp)
+-    list(APPEND LINK_LIST   OsqpEigen::OsqpEigen osqp::osqp)
++    list(APPEND LINK_LIST   OsqpEigen::OsqpEigen $<IF:$<TARGET_EXISTS:osqp::osqp>,osqp::osqp,osqp::osqpstatic>)
+ else()
+     list(APPEND OPTIMIZERS_SOURCES src/OsqpInterfaceNotImplemented.cpp)
+ endif()
+diff --git a/src/optimalcontrol/include/iDynTree/Integrators/RK4.h b/src/optimalcontrol/include/iDynTree/Integrators/RK4.h
+index fb834638..8c7e9c3b 100644
+--- a/src/optimalcontrol/include/iDynTree/Integrators/RK4.h
++++ b/src/optimalcontrol/include/iDynTree/Integrators/RK4.h
+@@ -12,7 +12,7 @@
+ #define IDYNTREE_OPTIMALCONTROL_RK4_H
+ 
+ #include <Eigen/Dense>
+-#include <Eigen/Sparse>
++#include <Eigen/SparseCore>
+ #include <iDynTree/Integrators/FixedStepIntegrator.h>
+ #include <iDynTree/VectorDynSize.h>
+ 
+diff --git a/src/optimalcontrol/include/iDynTree/TimeVaryingObject.h b/src/optimalcontrol/include/iDynTree/TimeVaryingObject.h
+index 9731c913..10da0b6b 100644
+--- a/src/optimalcontrol/include/iDynTree/TimeVaryingObject.h
++++ b/src/optimalcontrol/include/iDynTree/TimeVaryingObject.h
+@@ -74,17 +74,31 @@ public:
+     virtual const Object& get(double time, bool& isValid) final;
+ };
+ 
+-extern template class TimeInvariantObject<double>;
+-
+-extern template class TimeInvariantObject<VectorDynSize>;
++template <typename Object> TimeInvariantObject<Object>::TimeInvariantObject()
++{
++}
+ 
+-extern template class TimeInvariantObject<MatrixDynSize>;
++template <typename Object>
++TimeInvariantObject<Object>::TimeInvariantObject(const Object& timeInvariantObject)
++    : m_invariantObject(timeInvariantObject)
++{
++}
+ 
+-extern template class TimeInvariantObject<Transform>;
++template <typename Object> TimeInvariantObject<Object>::~TimeInvariantObject()
++{
++}
+ 
+-extern template class TimeInvariantObject<Rotation>;
++template <typename Object> Object& TimeInvariantObject<Object>::get()
++{
++    return m_invariantObject;
++}
+ 
+-extern template class TimeInvariantObject<Position>;
++template <typename Object>
++const Object& TimeInvariantObject<Object>::get(double /*time*/, bool& isValid)
++{
++    isValid = true;
++    return m_invariantObject;
++}
+ 
+ typedef TimeInvariantObject<double> TimeInvariantDouble;
+ 
+diff --git a/src/optimalcontrol/src/TimeVaryingObject.cpp b/src/optimalcontrol/src/TimeVaryingObject.cpp
+index 30473ba5..51615f93 100644
+--- a/src/optimalcontrol/src/TimeVaryingObject.cpp
++++ b/src/optimalcontrol/src/TimeVaryingObject.cpp
+@@ -15,32 +15,6 @@ namespace iDynTree
+ namespace optimalcontrol
+ {
+ 
+-template <typename Object> TimeInvariantObject<Object>::TimeInvariantObject()
+-{
+-}
+-
+-template <typename Object>
+-TimeInvariantObject<Object>::TimeInvariantObject(const Object& timeInvariantObject)
+-    : m_invariantObject(timeInvariantObject)
+-{
+-}
+-
+-template <typename Object> TimeInvariantObject<Object>::~TimeInvariantObject()
+-{
+-}
+-
+-template <typename Object> Object& TimeInvariantObject<Object>::get()
+-{
+-    return m_invariantObject;
+-}
+-
+-template <typename Object>
+-const Object& TimeInvariantObject<Object>::get(double /*time*/, bool& isValid)
+-{
+-    isValid = true;
+-    return m_invariantObject;
+-}
+-
+ template class TimeInvariantObject<double>;
+ 
+ template class TimeInvariantObject<VectorDynSize>;

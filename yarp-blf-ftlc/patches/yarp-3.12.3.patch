@@ -1,0 +1,450 @@
+diff --git a/src/devices/messages/framegrabber_protocol/yarp/proto/framegrabber/FrameGrabberOf_Forwarder-inl.h b/src/devices/messages/framegrabber_protocol/yarp/proto/framegrabber/FrameGrabberOf_Forwarder-inl.h
+index 281528e..b8f8b61 100644
+--- a/src/devices/messages/framegrabber_protocol/yarp/proto/framegrabber/FrameGrabberOf_Forwarder-inl.h
++++ b/src/devices/messages/framegrabber_protocol/yarp/proto/framegrabber/FrameGrabberOf_Forwarder-inl.h
+@@ -9,9 +9,8 @@
+ #include <yarp/os/LogComponent.h>
+ #include <yarp/os/LogStream.h>
+ 
+-namespace {
+-YARP_LOG_COMPONENT(FRAMEGRABBEROF_FORWARDER, "yarp.proto.framegrabber.FrameGrabberOf_Forwarder")
+-}
++// static and not in an anonymous namespace: with a C file in the link FTLC finds multiple definitions
++static YARP_LOG_COMPONENT(FRAMEGRABBEROF_FORWARDER, "yarp.proto.framegrabber.FrameGrabberOf_Forwarder")
+ 
+ namespace yarp::proto::framegrabber {
+ 
+diff --git a/src/devices/messages/framegrabber_protocol/yarp/proto/framegrabber/FrameGrabberOf_Responder-inl.h b/src/devices/messages/framegrabber_protocol/yarp/proto/framegrabber/FrameGrabberOf_Responder-inl.h
+index 414c965..938be92 100644
+--- a/src/devices/messages/framegrabber_protocol/yarp/proto/framegrabber/FrameGrabberOf_Responder-inl.h
++++ b/src/devices/messages/framegrabber_protocol/yarp/proto/framegrabber/FrameGrabberOf_Responder-inl.h
+@@ -12,9 +12,8 @@
+ #include <yarp/sig/ImageNetworkHeader.h>
+ #include <yarp/sig/ImageUtils.h>
+ 
+-namespace {
+-YARP_LOG_COMPONENT(FRAMEGRABBEROF_RESPONDER, "yarp.proto.framegrabber.FrameGrabberOf_Responder")
+-}
++// static and not in an anonymous namespace: with a C file in the link FTLC finds multiple definitions
++static YARP_LOG_COMPONENT(FRAMEGRABBEROF_RESPONDER, "yarp.proto.framegrabber.FrameGrabberOf_Responder")
+ 
+ namespace yarp::proto::framegrabber {
+ 
+diff --git a/src/libYARP_dev/src/yarp/dev/IAmplifierControl.h b/src/libYARP_dev/src/yarp/dev/IAmplifierControl.h
+index 9801a33..3255c0a 100644
+--- a/src/libYARP_dev/src/yarp/dev/IAmplifierControl.h
++++ b/src/libYARP_dev/src/yarp/dev/IAmplifierControl.h
+@@ -9,6 +9,7 @@
+ 
+ #include <yarp/os/Vocab.h>
+ #include <yarp/dev/api.h>
++#include <yarp/dev/ReturnValue.h>
+ 
+ /*! \file IAmplifierControl.h define control board standard interfaces*/
+ 
+diff --git a/src/libYARP_manager/src/yarp/manager/localbroker.cpp b/src/libYARP_manager/src/yarp/manager/localbroker.cpp
+index e16c3ca..e3ddfc1 100644
+--- a/src/libYARP_manager/src/yarp/manager/localbroker.cpp
++++ b/src/libYARP_manager/src/yarp/manager/localbroker.cpp
+@@ -854,7 +854,8 @@ int LocalBroker::waitPipeSignal(int pipe_fd)
+         return PIPE_EVENT;
+ #endif
+ */
+-    if (pselect(pipe_fd + 1, &fd, nullptr, nullptr, &timeout, nullptr)) {
++    struct timeval timeout_us{timeout.tv_sec, timeout.tv_nsec / 1000}; // FTLC has no pselect
++    if (select(pipe_fd + 1, &fd, nullptr, nullptr, &timeout_us)) {
+         return PIPE_EVENT;
+     }
+     return PIPE_TIMEOUT;
+diff --git a/src/libYARP_math/src/yarp/math/RandnScalar.cpp b/src/libYARP_math/src/yarp/math/RandnScalar.cpp
+index af20bd4..4c1897e 100644
+--- a/src/libYARP_math/src/yarp/math/RandnScalar.cpp
++++ b/src/libYARP_math/src/yarp/math/RandnScalar.cpp
+@@ -14,7 +14,7 @@
+ using namespace yarp::sig;
+ using namespace yarp::math;
+ 
+-inline RandScalar *implementation(void *t)
++inline RandScalar *implementationRandn(void *t)
+ {
+     return static_cast<RandScalar*>(t);
+ }
+@@ -33,7 +33,7 @@ RandnScalar::RandnScalar(int seed)
+ 
+ RandnScalar::~RandnScalar()
+ {
+-    delete (implementation(impl));
++    delete (implementationRandn(impl));
+ }
+ 
+ // initialize with a call to "time"
+@@ -49,7 +49,7 @@ void RandnScalar::init(int s)
+     //force re-execution of BoxMuller
+     executeBoxMuller = true;
+     seed=s;
+-    implementation(impl)->init(s);
++    implementationRandn(impl)->init(s);
+ }
+ 
+ double RandnScalar::get(double u, double sigma)
+@@ -76,8 +76,8 @@ void RandnScalar::boxMuller()
+ 
+     while (w >= 1.0)
+     {
+-        x1 = 2.0 * implementation(impl)->get() - 1.0;
+-        x2 = 2.0 * implementation(impl)->get() - 1.0;
++        x1 = 2.0 * implementationRandn(impl)->get() - 1.0;
++        x2 = 2.0 * implementationRandn(impl)->get() - 1.0;
+         w = x1 * x1 + x2 * x2;
+     }
+ 
+diff --git a/src/libYARP_math/src/yarp/math/math.cpp b/src/libYARP_math/src/yarp/math/math.cpp
+index b2a2c2c..ce810df 100644
+--- a/src/libYARP_math/src/yarp/math/math.cpp
++++ b/src/libYARP_math/src/yarp/math/math.cpp
+@@ -142,7 +142,7 @@ Matrix& operator-=(Matrix &a, const Matrix &b)
+ 
+ Vector operator*(double k, const Vector &b)
+ {
+-    return operator*(b,k);
++    return ::operator*(b,k);
+ }
+ 
+ Vector operator*(const Vector &a, double k)
+@@ -220,7 +220,7 @@ Matrix operator*(const double k, const Matrix &M)
+ 
+ Matrix operator*(const Matrix &M, const double k)
+ {
+-    return operator*(k,M);
++    return ::operator*(k,M);
+ }
+ 
+ Matrix& operator*=(Matrix &M, const double k)
+diff --git a/src/libYARP_os/src/yarp/os/Log.cpp b/src/libYARP_os/src/yarp/os/Log.cpp
+index b4a1fcb..34be2c1 100644
+--- a/src/libYARP_os/src/yarp/os/Log.cpp
++++ b/src/libYARP_os/src/yarp/os/Log.cpp
+@@ -56,7 +56,7 @@ public:
+                const char* id,
+                const double externaltime,
+                const yarp::os::Log::Predicate pred,
+-               const LogComponent& comp);
++               const yarp::os::LogComponent& comp);
+ 
+     void log(yarp::os::Log::LogType type,
+              const char *msg,
+@@ -93,7 +93,7 @@ public:
+                        double systemtime,
+                        double networktime,
+                        double externaltime,
+-                       const LogComponent& comp_name,
++                       const yarp::os::LogComponent& comp_name,
+                        const std::string_view id);
+ 
+     // This is a LogCallback that calls the print callback that is currently
+@@ -132,7 +132,7 @@ public:
+         }
+     }
+ 
+-    static const LogComponent& logInternalComponent();
++    static const yarp::os::LogComponent& logInternalComponent();
+ 
+ #ifdef YARP_HAS_WIN_VT_SUPPORT
+     bool enable_vt_colors();
+@@ -145,7 +145,7 @@ public:
+     double networktime;
+     double externaltime;
+     const yarp::os::Log::Predicate pred;
+-    const LogComponent& comp;
++    const yarp::os::LogComponent& comp;
+     const char* id;
+ 
+     static std::atomic<bool> yarprun_format;
+@@ -650,7 +650,7 @@ yarp::os::impl::LogPrivate::LogPrivate(const char* file,
+                                        const char* id,
+                                        const double externaltime,
+                                        const yarp::os::Log::Predicate pred,
+-                                       const LogComponent& comp) :
++                                       const yarp::os::LogComponent& comp) :
+         file(file),
+         line(line),
+         func(func),
+@@ -793,7 +793,7 @@ void yarp::os::impl::LogPrivate::do_log(yarp::os::Log::LogType type,
+                                         double systemtime,
+                                         double networktime,
+                                         double externaltime,
+-                                        const LogComponent& comp,
++                                        const yarp::os::LogComponent& comp,
+                                         const std::string_view id)
+ {
+     auto* print_cb = (yarprun_format && comp != log_internal_component) ? yarp::os::impl::LogPrivate::print_callback : comp.printCallback(type);
+@@ -946,7 +946,7 @@ yarp::os::Log::Log(const char* file,
+                    unsigned int line,
+                    const char* func,
+                    const Predicate pred,
+-                   const LogComponent& comp) :
++                   const yarp::os::LogComponent& comp) :
+         mPriv(std::make_unique<yarp::os::impl::LogPrivate>(file, line, func, "", 0.0, pred, comp))
+ {
+ }
+@@ -957,7 +957,7 @@ yarp::os::Log::Log(const char* file,
+                    const char* func,
+                    std::string_view id,
+                    const Predicate pred,
+-                   const LogComponent& comp) :
++                   const yarp::os::LogComponent& comp) :
+         mPriv(std::make_unique<yarp::os::impl::LogPrivate>(file, line, func, id.data(), 0.0, pred, comp))
+ {
+ }
+@@ -968,7 +968,7 @@ yarp::os::Log::Log(const char* file,
+                    const char* func,
+                    const double externaltime,
+                    const Predicate pred,
+-                   const LogComponent& comp) :
++                   const yarp::os::LogComponent& comp) :
+         mPriv(std::make_unique<yarp::os::impl::LogPrivate>(file, line, func, "", externaltime, pred, comp))
+ {
+ }
+@@ -981,7 +981,7 @@ yarp::os::Log::Log(const char* file,
+                    std::string_view id,
+                    const double externaltime,
+                    const Predicate pred,
+-                   const LogComponent& comp) :
++                   const yarp::os::LogComponent& comp) :
+         mPriv(std::make_unique<yarp::os::impl::LogPrivate>(file, line, func, id.data(), externaltime, pred, comp))
+ {
+ }
+@@ -1003,7 +1003,7 @@ void yarp::os::Log::do_log(yarp::os::Log::LogType type,
+                            double systemtime,
+                            double networktime,
+                            double externaltime,
+-                           const LogComponent& comp,
++                           const yarp::os::LogComponent& comp,
+                            const std::string_view id)
+ {
+     yarp::os::impl::LogPrivate::do_log(type, msg, file, line, func, systemtime, networktime, externaltime, comp, id);
+diff --git a/src/libYARP_os/src/yarp/os/Os.h b/src/libYARP_os/src/yarp/os/Os.h
+index 99f4ffc..4ff4267 100644
+--- a/src/libYARP_os/src/yarp/os/Os.h
++++ b/src/libYARP_os/src/yarp/os/Os.h
+@@ -26,8 +26,7 @@ namespace yarp::os {
+  *
+  * @deprecated since YARP 3.4.0. Use std::getenv instead.
+  */
+-YARP_DEPRECATED_MSG("Use std::getenv instead")
+-YARP_os_API const char* getenv(const char* var);
++
+ #endif // YARP_NO_DEPRECATED
+ 
+ /**
+@@ -179,8 +178,7 @@ YARP_os_API void getprogname(char* progname, size_t size);
+  *
+  * @deprecated since YARP 3.0.0
+  */
+-YARP_os_DEPRECATED_API_MSG("Use native fork()")
+-int fork();
++
+ #endif // YARP_NO_DEPRECATED
+ 
+ 
+diff --git a/src/libYARP_os/src/yarp/os/ShiftStream.cpp b/src/libYARP_os/src/yarp/os/ShiftStream.cpp
+index 549fbfd..b232e50 100644
+--- a/src/libYARP_os/src/yarp/os/ShiftStream.cpp
++++ b/src/libYARP_os/src/yarp/os/ShiftStream.cpp
+@@ -20,7 +20,7 @@ public:
+     void close();
+ 
+     TwoWayStream* stream{nullptr};
+-    NullStream nullStream;
++    yarp::os::NullStream nullStream;
+ };
+ 
+ ShiftStream::Private::Private() = default;
+diff --git a/src/libYARP_os/src/yarp/os/SystemInfo.cpp b/src/libYARP_os/src/yarp/os/SystemInfo.cpp
+index cd91d0a..024b484 100644
+--- a/src/libYARP_os/src/yarp/os/SystemInfo.cpp
++++ b/src/libYARP_os/src/yarp/os/SystemInfo.cpp
+@@ -845,7 +845,7 @@ SystemInfo::ProcessInfo SystemInfo::getProcessInfo(int pid)
+     // scheduling params
+     struct sched_param param;
+     if (sched_getparam(pid, &param) == 0) {
+-        info.schedPriority = param.__sched_priority;
++        info.schedPriority = param.sched_priority;
+     }
+     info.schedPolicy = sched_getscheduler(pid);
+ 
+diff --git a/src/libYARP_os/src/yarp/os/impl/LogForwarder.cpp b/src/libYARP_os/src/yarp/os/impl/LogForwarder.cpp
+index bcfe927..869011e 100644
+--- a/src/libYARP_os/src/yarp/os/impl/LogForwarder.cpp
++++ b/src/libYARP_os/src/yarp/os/impl/LogForwarder.cpp
+@@ -24,7 +24,7 @@ yarp::os::impl::ThreadedPort::ThreadedPort() : yarp::os::PeriodicThread(0.005)
+     this->start();
+ }
+ 
+-void yarp::os::impl::ThreadedPort::ThreadedPort::run()
++void yarp::os::impl::ThreadedPort::run()
+ {
+     size_t size=0;
+     do
+diff --git a/src/libYARP_os/src/yarp/os/impl/PortCore.cpp b/src/libYARP_os/src/yarp/os/impl/PortCore.cpp
+index 9c4f4bc..d478d7a 100644
+--- a/src/libYARP_os/src/yarp/os/impl/PortCore.cpp
++++ b/src/libYARP_os/src/yarp/os/impl/PortCore.cpp
+@@ -2902,7 +2902,7 @@ bool PortCore::setProcessSchedulingParam(int priority, int policy)
+ #if defined(__linux__)
+     // set the sched properties of all threads within the process
+     struct sched_param sch_param;
+-    sch_param.__sched_priority = priority;
++    sch_param.sched_priority = priority;
+ 
+     DIR* dir;
+     char path[PATH_MAX];
+diff --git a/src/libYARP_os/src/yarp/os/impl/ThreadImpl.cpp b/src/libYARP_os/src/yarp/os/impl/ThreadImpl.cpp
+index 74b1223..4bdb470 100644
+--- a/src/libYARP_os/src/yarp/os/impl/ThreadImpl.cpp
++++ b/src/libYARP_os/src/yarp/os/impl/ThreadImpl.cpp
+@@ -254,8 +254,8 @@ int ThreadImpl::setPriority(int priority, int policy)
+     }
+     if (active && priority != -1) {
+ #if defined(YARP_HAS_ACE)
+-        if (std::is_same<std::thread::native_handle_type, ACE_hthread_t>::value) {
+-            return ACE_Thread::setprio(thread.native_handle(), priority, policy);
++        if ((sizeof(std::thread::native_handle_type) == sizeof(ACE_hthread_t))) {
++            return ACE_Thread::setprio((ACE_hthread_t)thread.native_handle(), priority, policy);
+         }
+         yCError(THREADIMPL, "Cannot set priority as std::thread::native_handle_type is not ACE_hthread_t");
+ #elif defined(__unix__) || defined(__APPLE__)
+@@ -279,8 +279,8 @@ int ThreadImpl::getPriority()
+     int prio = defaultPriority;
+     if (active) {
+ #if defined(YARP_HAS_ACE)
+-        if (std::is_same<std::thread::native_handle_type, ACE_hthread_t>::value) {
+-            ACE_Thread::getprio(thread.native_handle(), prio);
++        if ((sizeof(std::thread::native_handle_type) == sizeof(ACE_hthread_t))) {
++            ACE_Thread::getprio((ACE_hthread_t)thread.native_handle(), prio);
+         } else {
+             yCError(THREADIMPL, "Cannot get priority without ACE");
+         }
+@@ -306,9 +306,9 @@ int ThreadImpl::getPolicy()
+     int policy = defaultPolicy;
+     if (active) {
+ #if defined(YARP_HAS_ACE)
+-        if (std::is_same<std::thread::native_handle_type, ACE_hthread_t>::value) {
++        if ((sizeof(std::thread::native_handle_type) == sizeof(ACE_hthread_t))) {
+             int prio;
+-            ACE_Thread::getprio(thread.native_handle(), prio, policy);
++            ACE_Thread::getprio((ACE_hthread_t)thread.native_handle(), prio, policy);
+         } else {
+             yCError(THREADIMPL, "Cannot get scheduling policy without ACE");
+         }
+diff --git a/src/libYARP_sig/src/CMakeLists.txt b/src/libYARP_sig/src/CMakeLists.txt
+index 0b5b6c6..3486f9a 100644
+--- a/src/libYARP_sig/src/CMakeLists.txt
++++ b/src/libYARP_sig/src/CMakeLists.txt
+@@ -44,7 +44,6 @@ set(YARP_sig_SRCS
+   yarp/sig/LaserMeasurementData.cpp
+   yarp/sig/LayeredImage.cpp
+   yarp/sig/Matrix.cpp
+-  yarp/sig/PointCloud.cpp
+   yarp/sig/PointCloudBase.cpp
+   yarp/sig/PointCloudUtils.cpp
+   yarp/sig/Sound.cpp
+diff --git a/src/libYARP_sig/src/yarp/sig/PointCloudBase.cpp b/src/libYARP_sig/src/yarp/sig/PointCloudBase.cpp
+index fade39b..dbe4d8d 100644
+--- a/src/libYARP_sig/src/yarp/sig/PointCloudBase.cpp
++++ b/src/libYARP_sig/src/yarp/sig/PointCloudBase.cpp
+@@ -170,3 +170,6 @@ size_t PointCloudBase::getOffset(int type_composite, int type_basic) const
+     }
+     return offset;
+ }
++
++// Compiled here and not as its own file: it has only explicit instantiations, and FTLC does not take such a member of a static library
++#include "PointCloud.cpp"
+diff --git a/src/portmonitors/depthimage_to_rgb/CMakeLists.txt b/src/portmonitors/depthimage_to_rgb/CMakeLists.txt
+index fed3d93..88115bb 100644
+--- a/src/portmonitors/depthimage_to_rgb/CMakeLists.txt
++++ b/src/portmonitors/depthimage_to_rgb/CMakeLists.txt
+@@ -2,7 +2,7 @@
+ # SPDX-License-Identifier: BSD-3-Clause
+ 
+ yarp_prepare_plugin(depthimage_to_rgb
+-  TYPE DepthImageConverter
++  TYPE DepthImageConverterRgb
+   INCLUDE DepthImage2.h
+   CATEGORY portmonitor
+   DEPENDS "ENABLE_yarpcar_portmonitor"
+diff --git a/src/portmonitors/depthimage_to_rgb/DepthImage2.cpp b/src/portmonitors/depthimage_to_rgb/DepthImage2.cpp
+index fe65c11..d4e00cb 100644
+--- a/src/portmonitors/depthimage_to_rgb/DepthImage2.cpp
++++ b/src/portmonitors/depthimage_to_rgb/DepthImage2.cpp
+@@ -47,7 +47,7 @@ void getHeatMapColor(float value, unsigned char& r, unsigned char& g, unsigned c
+     b = ((color[idx2][2] - color[idx1][2])*fractBetween + color[idx1][2])*255;
+ }
+ 
+-bool DepthImageConverter::create(const yarp::os::Property& options)
++bool DepthImageConverterRgb::create(const yarp::os::Property& options)
+ {
+     min = 0.2;
+     max = 10.0;
+@@ -55,21 +55,21 @@ bool DepthImageConverter::create(const yarp::os::Property& options)
+     return true;
+ }
+ 
+-void DepthImageConverter::destroy()
++void DepthImageConverterRgb::destroy()
+ {
+ }
+ 
+-bool DepthImageConverter::setparam(const yarp::os::Property& params)
++bool DepthImageConverterRgb::setparam(const yarp::os::Property& params)
+ {
+     return false;
+ }
+ 
+-bool DepthImageConverter::getparam(yarp::os::Property& params)
++bool DepthImageConverterRgb::getparam(yarp::os::Property& params)
+ {
+     return false;
+ }
+ 
+-bool DepthImageConverter::accept(yarp::os::Things& thing)
++bool DepthImageConverterRgb::accept(yarp::os::Things& thing)
+ {
+     auto* img = thing.cast_as<Image>();
+     if(img == nullptr)
+@@ -90,7 +90,7 @@ bool DepthImageConverter::accept(yarp::os::Things& thing)
+     return false;
+ }
+ 
+-yarp::os::Things& DepthImageConverter::update(yarp::os::Things& thing)
++yarp::os::Things& DepthImageConverterRgb::update(yarp::os::Things& thing)
+ {
+     yarp::sig::Image* img = thing.cast_as<Image>();
+ 
+diff --git a/src/portmonitors/depthimage_to_rgb/DepthImage2.h b/src/portmonitors/depthimage_to_rgb/DepthImage2.h
+index 6743903..d9ae642 100644
+--- a/src/portmonitors/depthimage_to_rgb/DepthImage2.h
++++ b/src/portmonitors/depthimage_to_rgb/DepthImage2.h
+@@ -17,7 +17,7 @@
+   * example usage:
+   * yarp connect /grabber/depth:o /yarpview/img:i tcp+recv.portmonitor+type.dll+file.depthimage_to_rgb
+   */
+-class DepthImageConverter : public yarp::os::MonitorObject
++class DepthImageConverterRgb : public yarp::os::MonitorObject
+ {
+ public:
+     bool create(const yarp::os::Property& options) override;
+diff --git a/tests/header_smoke_test/header_smoke_test.cpp b/tests/header_smoke_test/header_smoke_test.cpp
+index 1c7128f..713b323 100644
+--- a/tests/header_smoke_test/header_smoke_test.cpp
++++ b/tests/header_smoke_test/header_smoke_test.cpp
+@@ -10,7 +10,9 @@
+ 
+ // We verify that the version tested is indeed the requested in the CMakeList.txt,
+ // and not some following version due to some transitive target_compile_features requirement
++#ifndef __FTLC__ // always C++23
+ static_assert(__cplusplus <= 201703L, "This test should be compiled with C++17, or anyhow with the version required in its CMakeLists.txt");
++#endif
+ 
+ int main()
+ {

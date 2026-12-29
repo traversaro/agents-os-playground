@@ -1,0 +1,1 @@
+{ "name": "lie-group-controllers", "version": "0.3.1", "dependencies": [ "eigen3","manif", {"name": "vcpkg-cmake", "host": true}, {"name": "vcpkg-cmake-config", "host": true} ] }

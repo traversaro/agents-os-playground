@@ -1,0 +1,503 @@
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index 0067bc4..402edc6 100644
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -103,7 +103,11 @@ include(AddBipedalLocomotionPythonModule)
+ include(InstallIniFiles)
+ 
+ add_subdirectory(src)
+-add_subdirectory(devices)
++# The devices are plugins, thus always shared libraries, that FTLC does not support
++option(FRAMEWORK_COMPILE_YarpDevices "Compile the YARP devices?" ON)
++if(FRAMEWORK_COMPILE_YarpDevices)
++  add_subdirectory(devices)
++endif()
+ 
+ #Creates the interface target BipedalLocomotion::Framework that depends on all the targets.
+ #By including the file "BipedalLocomotion/Framework.h" it is possible to include all the headers automatically.
+diff --git a/src/GenericContainer/include/BipedalLocomotion/GenericContainer/NamedTuple.h b/src/GenericContainer/include/BipedalLocomotion/GenericContainer/NamedTuple.h
+index 8e9e297..57ac225 100644
+--- a/src/GenericContainer/include/BipedalLocomotion/GenericContainer/NamedTuple.h
++++ b/src/GenericContainer/include/BipedalLocomotion/GenericContainer/NamedTuple.h
+@@ -87,7 +87,8 @@ template <hash_type hash_, typename Type_> struct named_param
+  * const std::string& temp_string = foo.get_from_hash<"name"_h>();
+  * \endcode
+  */
+-template <typename... Params> struct named_tuple : public std::tuple<Params...>
++template <typename... Params> // The base class has the types and not the named_param: FTLC ignores the std::get() of this file, and uses the one of the base class
++struct named_tuple : public std::tuple<typename Params::Type...>
+ {
+ 
+     /** Underlying tuple that can be generate from this named_tuple */
+@@ -97,7 +98,7 @@ template <typename... Params> struct named_tuple : public std::tuple<Params...>
+      * Constructor
+      */
+     constexpr named_tuple()
+-        : std::tuple<Params...>()
++        : underlying_tuple()
+     {
+     }
+ 
+@@ -105,7 +106,7 @@ template <typename... Params> struct named_tuple : public std::tuple<Params...>
+      * Constructor
+      */
+     named_tuple(Params&&... args)
+-        : std::tuple<Params...>(std::forward<Params>(args)...)
++        : underlying_tuple(std::forward<Params>(args).param...)
+     {
+     }
+ 
+@@ -117,7 +118,7 @@ template <typename... Params> struct named_tuple : public std::tuple<Params...>
+      */
+     template <typename... Args>
+     named_tuple(const std::tuple<Args...>& t)
+-        : std::tuple<Params...>(t)
++        : underlying_tuple(t)
+     {
+         static_assert(sizeof...(Params) == sizeof...(Args),
+                       "Invalid number of parameters in the std::tuple");
+@@ -131,7 +132,7 @@ template <typename... Params> struct named_tuple : public std::tuple<Params...>
+      */
+     template <typename... Args>
+     named_tuple(std::tuple<Args...>&& t)
+-        : std::tuple<Params...>(std::forward<std::tuple<Args...>>(t))
++        : underlying_tuple(std::forward<std::tuple<Args...>>(t))
+     {
+         static_assert(sizeof...(Params) == sizeof...(Args),
+                       "Invalid number of parameters in the std::tuple");
+@@ -158,8 +159,7 @@ template <typename... Params> struct named_tuple : public std::tuple<Params...>
+     template <std::size_t I>
+     const typename std::tuple_element<I, underlying_tuple>::type& get() const noexcept
+     {
+-        const auto& param = (std::get<I>(static_cast<const std::tuple<Params...>&>(*this)));
+-        return param.param;
++        return std::get<I>(static_cast<const underlying_tuple&>(*this));
+     }
+ 
+     /**
+@@ -170,8 +170,7 @@ template <typename... Params> struct named_tuple : public std::tuple<Params...>
+      */
+     template <std::size_t I> typename std::tuple_element<I, underlying_tuple>::type& get() noexcept
+     {
+-        auto& param = (std::get<I>(static_cast<std::tuple<Params...>&>(*this)));
+-        return param.param;
++        return std::get<I>(static_cast<underlying_tuple&>(*this));
+     }
+ 
+     /**
+diff --git a/src/JointLevelControllers/tests/EMAWithLimitsTest.cpp b/src/JointLevelControllers/tests/EMAWithLimitsTest.cpp
+index a047f8e..c049efc 100644
+--- a/src/JointLevelControllers/tests/EMAWithLimitsTest.cpp
++++ b/src/JointLevelControllers/tests/EMAWithLimitsTest.cpp
+@@ -16,6 +16,9 @@ using namespace BipedalLocomotion::JointLevelControllers;
+ using namespace BipedalLocomotion::ParametersHandler;
+ using Catch::Approx;
+ 
++// FTLC does not compile a class that is instantiated for the first time by a default argument
++template class Eigen::Matrix<double, 3, 1>;
++
+ // Helper function to create parameter handler with basic configuration
+ std::shared_ptr<StdImplementation>
+ createBasicParameterHandler(const Eigen::Ref<const Eigen::VectorXd>& scale,
+diff --git a/src/RobotInterface/YarpImplementation/src/YarpRobotControl.cpp b/src/RobotInterface/YarpImplementation/src/YarpRobotControl.cpp
+index d38fb7e..c37c286 100644
+--- a/src/RobotInterface/YarpImplementation/src/YarpRobotControl.cpp
++++ b/src/RobotInterface/YarpImplementation/src/YarpRobotControl.cpp
+@@ -80,11 +80,11 @@ struct YarpRobotControl::Impl
+     struct JointsControlValuesAndMode
+     {
+         /** Set containing the indices related to each control mode*/
+-        std::unordered_map<RobotInterface::ControlMode, std::vector<int>> index;
++        std::unordered_map<BipedalLocomotion::RobotInterface::ControlMode, std::vector<int>> index;
+ 
+         /** Set containing the desired joint values related to each control mode. In case of
+          * Position, PositionDirect and Velocity the joint values are expressed in deg or deg/s */
+-        std::unordered_map<RobotInterface::ControlMode, Eigen::VectorXd> value;
++        std::unordered_map<BipedalLocomotion::RobotInterface::ControlMode, Eigen::VectorXd> value;
+     };
+ 
+     std::shared_ptr<yarp::dev::PolyDriver> robotDevice; /**< PolyDriver */
+@@ -115,7 +115,7 @@ struct YarpRobotControl::Impl
+      * setDriver(). It is the desired control mode and not the actual one: it is updated also if
+      * the device does not accept the request (e.g. a joint in hardware fault). Use
+      * YarpSensorBridge to read the actual control modes. */
+-    std::vector<RobotInterface::ControlMode> desiredControlModes;
++    std::vector<BipedalLocomotion::RobotInterface::ControlMode> desiredControlModes;
+     std::vector<yarp::conf::vocab32_t> controlModesYarp; /**< Vector containing the map between the
+                                                              joint and the current yarp control mode
+                                                           */
+@@ -191,9 +191,9 @@ struct YarpRobotControl::Impl
+     /**
+      * Return true if the control mode can be set to a joint. HardwareFault can only be read.
+      */
+-    static bool canBeSet(const RobotInterface::ControlMode& mode)
++    static bool canBeSet(const BipedalLocomotion::RobotInterface::ControlMode& mode)
+     {
+-        return mode != RobotInterface::ControlMode::HardwareFault;
++        return mode != BipedalLocomotion::RobotInterface::ControlMode::HardwareFault;
+     }
+ 
+     /**
+@@ -217,7 +217,7 @@ struct YarpRobotControl::Impl
+         }
+ 
+         this->positionControlRefSpeeds.resize(
+-            this->desiredJointValuesAndMode.index[RobotInterface::ControlMode::Position].size());
++            this->desiredJointValuesAndMode.index[BipedalLocomotion::RobotInterface::ControlMode::Position].size());
+     }
+ 
+     /**
+@@ -225,7 +225,7 @@ struct YarpRobotControl::Impl
+      * throttled since it can be raised at every control cycle, e.g. while a joint is in hardware
+      * fault.
+      */
+-    void warnReferencesNotAccepted(std::string_view errorPrefix, RobotInterface::ControlMode mode)
++    void warnReferencesNotAccepted(std::string_view errorPrefix, BipedalLocomotion::RobotInterface::ControlMode mode)
+     {
+         constexpr auto period = std::chrono::nanoseconds(std::chrono::seconds(1)).count();
+         const auto now = BipedalLocomotion::clock().now().count();
+@@ -243,7 +243,7 @@ struct YarpRobotControl::Impl
+                     toString(mode));
+     }
+ 
+-    bool setControlModes(const std::vector<RobotInterface::ControlMode>& controlModes)
++    bool setControlModes(const std::vector<BipedalLocomotion::RobotInterface::ControlMode>& controlModes)
+     {
+         constexpr auto errorPrefix = "[YarpRobotControl::Impl::setControlModes]";
+ 
+@@ -262,7 +262,7 @@ struct YarpRobotControl::Impl
+         return this->setControlModesSubset(controlModes, jointIndices);
+     }
+ 
+-    bool setControlModesSubset(const std::vector<RobotInterface::ControlMode>& controlModes,
++    bool setControlModesSubset(const std::vector<BipedalLocomotion::RobotInterface::ControlMode>& controlModes,
+                                const std::vector<int>& jointIndices)
+     {
+         constexpr auto errorPrefix = "[YarpRobotControl::Impl::setControlModes]";
+@@ -499,12 +499,12 @@ struct YarpRobotControl::Impl
+         }
+ 
+         // clear all the stored control modes
+-        this->desiredJointValuesAndMode.index[RobotInterface::ControlMode::Position].clear();
+-        this->desiredJointValuesAndMode.index[RobotInterface::ControlMode::PositionDirect].clear();
+-        this->desiredJointValuesAndMode.index[RobotInterface::ControlMode::Velocity].clear();
+-        this->desiredJointValuesAndMode.index[RobotInterface::ControlMode::Torque].clear();
+-        this->desiredJointValuesAndMode.index[RobotInterface::ControlMode::PWM].clear();
+-        this->desiredJointValuesAndMode.index[RobotInterface::ControlMode::Current].clear();
++        this->desiredJointValuesAndMode.index[BipedalLocomotion::RobotInterface::ControlMode::Position].clear();
++        this->desiredJointValuesAndMode.index[BipedalLocomotion::RobotInterface::ControlMode::PositionDirect].clear();
++        this->desiredJointValuesAndMode.index[BipedalLocomotion::RobotInterface::ControlMode::Velocity].clear();
++        this->desiredJointValuesAndMode.index[BipedalLocomotion::RobotInterface::ControlMode::Torque].clear();
++        this->desiredJointValuesAndMode.index[BipedalLocomotion::RobotInterface::ControlMode::PWM].clear();
++        this->desiredJointValuesAndMode.index[BipedalLocomotion::RobotInterface::ControlMode::Current].clear();
+ 
+         // store the joint associated to a specific control mode
+         for (std::size_t i = 0; i < this->actuatedDOFs; i++)
+@@ -521,7 +521,7 @@ struct YarpRobotControl::Impl
+         // resize the reference speed for the position control mode
+         // The size of the vector is equal to the size of the joints in position control
+         this->positionControlRefSpeeds.resize(
+-            this->desiredJointValuesAndMode.index[RobotInterface::ControlMode::Position].size());
++            this->desiredJointValuesAndMode.index[BipedalLocomotion::RobotInterface::ControlMode::Position].size());
+ 
+         // get the names of all the joints available in the attached remote control board remapper
+         std::vector<std::string> controlBoardJoints;
+@@ -576,7 +576,7 @@ struct YarpRobotControl::Impl
+         for (int i = 0; i < this->actuatedDOFs; i++)
+         {
+             // we are interested only if the joint is in PositionDirect
+-            if (this->desiredControlModes[i] == RobotInterface::ControlMode::PositionDirect)
++            if (this->desiredControlModes[i] == BipedalLocomotion::RobotInterface::ControlMode::PositionDirect)
+             {
+                 const double jointError = std::abs(jointPositions[i] - desiredJointValues[i]);
+ 
+@@ -592,39 +592,39 @@ struct YarpRobotControl::Impl
+     }
+ 
+     std::function<bool(const int, const int*, const double*)>
+-    control(const RobotInterface::ControlMode& mode)
++    control(const BipedalLocomotion::RobotInterface::ControlMode& mode)
+     {
+-        assert(mode != RobotInterface::ControlMode::Unknown);
+-        assert(mode != RobotInterface::ControlMode::Idle);
++        assert(mode != BipedalLocomotion::RobotInterface::ControlMode::Unknown);
++        assert(mode != BipedalLocomotion::RobotInterface::ControlMode::Idle);
+ 
+         switch (mode)
+         {
+-        case RobotInterface::ControlMode::Position:
++        case BipedalLocomotion::RobotInterface::ControlMode::Position:
+             return [&](const int nJoints, const int* joints, const double* refs) -> bool {
+                 return this->positionInterface->positionMove(nJoints, joints, refs);
+             };
+ 
+-        case RobotInterface::ControlMode::PositionDirect:
++        case BipedalLocomotion::RobotInterface::ControlMode::PositionDirect:
+             return [&](const int nJoints, const int* joints, const double* refs) -> bool {
+                 return this->positionDirectInterface->setPositions(nJoints, joints, refs);
+             };
+ 
+-        case RobotInterface::ControlMode::Velocity:
++        case BipedalLocomotion::RobotInterface::ControlMode::Velocity:
+             return [&](const int nJoints, const int* joints, const double* refs) -> bool {
+                 return this->velocityInterface->velocityMove(nJoints, joints, refs);
+             };
+ 
+-        case RobotInterface::ControlMode::Torque:
++        case BipedalLocomotion::RobotInterface::ControlMode::Torque:
+             return [&](const int nJoints, const int* joints, const double* refs) -> bool {
+                 return this->torqueInterface->setRefTorques(nJoints, joints, refs);
+             };
+ 
+-        case RobotInterface::ControlMode::Current:
++        case BipedalLocomotion::RobotInterface::ControlMode::Current:
+             return [&](const int nJoints, const int* joints, const double* refs) -> bool {
+                 return this->currentInterface->setRefCurrents(nJoints, joints, refs);
+             };
+ 
+-        case RobotInterface::ControlMode::PWM:
++        case BipedalLocomotion::RobotInterface::ControlMode::PWM:
+             return [&](const int nJoints, const int* joints, const double* refs) -> bool {
+                 bool ok = true;
+                 for (int i = 0; i < nJoints; i++)
+@@ -648,8 +648,8 @@ struct YarpRobotControl::Impl
+ 
+         // the following checks are performed only if the robot is controlled in position direct or
+         // in position mode
+-        if (!this->desiredJointValuesAndMode.index[RobotInterface::ControlMode::Position].empty()
+-            || !this->desiredJointValuesAndMode.index[RobotInterface::ControlMode::PositionDirect]
++        if (!this->desiredJointValuesAndMode.index[BipedalLocomotion::RobotInterface::ControlMode::Position].empty()
++            || !this->desiredJointValuesAndMode.index[BipedalLocomotion::RobotInterface::ControlMode::PositionDirect]
+                     .empty())
+         {
+ 
+@@ -723,19 +723,19 @@ struct YarpRobotControl::Impl
+                 continue;
+             }
+ 
+-            if (mode == RobotInterface::ControlMode::Idle
+-                || mode == RobotInterface::ControlMode::ForceIdle)
++            if (mode == BipedalLocomotion::RobotInterface::ControlMode::Idle
++                || mode == BipedalLocomotion::RobotInterface::ControlMode::ForceIdle)
+             {
+                 continue;
+             }
+ 
+-            else if (mode == RobotInterface::ControlMode::HardwareFault)
++            else if (mode == BipedalLocomotion::RobotInterface::ControlMode::HardwareFault)
+             {
+                 // the joints were in hardware fault when the driver was set and no control mode
+                 // was requested since then: like the idle ones, they do not receive references
+                 continue;
+ 
+-            } else if (mode == RobotInterface::ControlMode::Unknown)
++            } else if (mode == BipedalLocomotion::RobotInterface::ControlMode::Unknown)
+             {
+                 std::string joints = "";
+                 for (const auto& index : indices)
+@@ -749,7 +749,7 @@ struct YarpRobotControl::Impl
+                              joints);
+                 return false;
+ 
+-            } else if (mode == RobotInterface::ControlMode::Position)
++            } else if (mode == BipedalLocomotion::RobotInterface::ControlMode::Position)
+             {
+                 const double positioningDurationSeconds
+                     = std::chrono::duration<double>(this->positioningDuration).count();
+@@ -789,10 +789,10 @@ struct YarpRobotControl::Impl
+ 
+             // Define an helper to check if the control mode is torque, pwm or current
+             // This is in general valide for each kind of joint
+-            auto isScalingNotRequired = [](RobotInterface::ControlMode mode) -> bool {
+-                return mode == RobotInterface::ControlMode::Torque
+-                       || mode == RobotInterface::ControlMode::PWM
+-                       || mode == RobotInterface::ControlMode::Current;
++            auto isScalingNotRequired = [](BipedalLocomotion::RobotInterface::ControlMode mode) -> bool {
++                return mode == BipedalLocomotion::RobotInterface::ControlMode::Torque
++                       || mode == BipedalLocomotion::RobotInterface::ControlMode::PWM
++                       || mode == BipedalLocomotion::RobotInterface::ControlMode::Current;
+             };
+ 
+             for (size_t i = 0; i < indices.size(); ++i) {
+@@ -827,12 +827,12 @@ struct YarpRobotControl::Impl
+         return allAccepted;
+     }
+ 
+-    bool checkControlMode(const std::vector<RobotInterface::ControlMode>& controlModes) const
++    bool checkControlMode(const std::vector<BipedalLocomotion::RobotInterface::ControlMode>& controlModes) const
+     {
+         return controlModes == this->desiredControlModes;
+     }
+ 
+-    bool checkControlMode(const RobotInterface::ControlMode& mode) const
++    bool checkControlMode(const BipedalLocomotion::RobotInterface::ControlMode& mode) const
+     {
+         return std::all_of(this->desiredControlModes.begin(),
+                            this->desiredControlModes.end(),
+@@ -841,7 +841,7 @@ struct YarpRobotControl::Impl
+ 
+     bool setReferencesSubset(Eigen::Ref<const Eigen::VectorXd> jointValues,
+                              const std::vector<int>& jointIndices,
+-                             const RobotInterface::ControlMode& controlMode,
++                             const BipedalLocomotion::RobotInterface::ControlMode& controlMode,
+                              std::optional<Eigen::Ref<const Eigen::VectorXd>> currentJointValues)
+     {
+         constexpr auto errorPrefix = "[YarpRobotControl::Impl::setReferencesSubset]";
+@@ -857,10 +857,10 @@ struct YarpRobotControl::Impl
+             return false;
+         }
+ 
+-        if (controlMode == RobotInterface::ControlMode::Unknown
+-            || controlMode == RobotInterface::ControlMode::Idle
+-            || controlMode == RobotInterface::ControlMode::ForceIdle
+-            || controlMode == RobotInterface::ControlMode::HardwareFault)
++        if (controlMode == BipedalLocomotion::RobotInterface::ControlMode::Unknown
++            || controlMode == BipedalLocomotion::RobotInterface::ControlMode::Idle
++            || controlMode == BipedalLocomotion::RobotInterface::ControlMode::ForceIdle
++            || controlMode == BipedalLocomotion::RobotInterface::ControlMode::HardwareFault)
+         {
+             log()->error("{} Cannot set references for Idle, ForceIdle, HardwareFault or Unknown "
+                          "control mode.",
+@@ -881,14 +881,14 @@ struct YarpRobotControl::Impl
+             }
+         }
+ 
+-        auto isScalingNotRequired = [](RobotInterface::ControlMode mode) -> bool {
+-            return mode == RobotInterface::ControlMode::Torque
+-                   || mode == RobotInterface::ControlMode::PWM
+-                   || mode == RobotInterface::ControlMode::Current;
++        auto isScalingNotRequired = [](BipedalLocomotion::RobotInterface::ControlMode mode) -> bool {
++            return mode == BipedalLocomotion::RobotInterface::ControlMode::Torque
++                   || mode == BipedalLocomotion::RobotInterface::ControlMode::PWM
++                   || mode == BipedalLocomotion::RobotInterface::ControlMode::Current;
+         };
+ 
+         // For PositionDirect: check the error for the subset joints
+-        if (controlMode == RobotInterface::ControlMode::PositionDirect)
++        if (controlMode == BipedalLocomotion::RobotInterface::ControlMode::PositionDirect)
+         {
+             if (currentJointValues.has_value())
+             {
+@@ -968,7 +968,7 @@ struct YarpRobotControl::Impl
+         }
+ 
+         // For Position mode: compute reference speeds
+-        if (controlMode == RobotInterface::ControlMode::Position)
++        if (controlMode == BipedalLocomotion::RobotInterface::ControlMode::Position)
+         {
+             this->subsetCurrentPos.resize(n);
+             if (currentJointValues.has_value())
+@@ -1118,7 +1118,7 @@ bool YarpRobotControl::initialize(std::weak_ptr<ParametersHandler::IParametersHa
+     return ok;
+ }
+ 
+-bool YarpRobotControl::setControlMode(const std::vector<RobotInterface::ControlMode>& controlModes)
++bool YarpRobotControl::setControlMode(const std::vector<BipedalLocomotion::RobotInterface::ControlMode>& controlModes)
+ {
+     if (!m_pimpl->setControlModes(controlModes))
+     {
+@@ -1129,20 +1129,20 @@ bool YarpRobotControl::setControlMode(const std::vector<RobotInterface::ControlM
+     return true;
+ }
+ 
+-bool YarpRobotControl::setControlMode(const RobotInterface::ControlMode& mode)
++bool YarpRobotControl::setControlMode(const BipedalLocomotion::RobotInterface::ControlMode& mode)
+ {
+     // create a vector containing the same control mode for all the joints
+-    const std::vector<RobotInterface::ControlMode> controlModes(m_pimpl->actuatedDOFs, mode);
++    const std::vector<BipedalLocomotion::RobotInterface::ControlMode> controlModes(m_pimpl->actuatedDOFs, mode);
+     return this->setControlMode(controlModes);
+ }
+ 
+-bool YarpRobotControl::setControlMode(const std::vector<RobotInterface::ControlMode>& controlModes,
++bool YarpRobotControl::setControlMode(const std::vector<BipedalLocomotion::RobotInterface::ControlMode>& controlModes,
+                                       const std::vector<int>& jointIndices)
+ {
+     return m_pimpl->setControlModesSubset(controlModes, jointIndices);
+ }
+ 
+-bool YarpRobotControl::setControlMode(const std::vector<RobotInterface::ControlMode>& controlModes,
++bool YarpRobotControl::setControlMode(const std::vector<BipedalLocomotion::RobotInterface::ControlMode>& controlModes,
+                                       const std::vector<std::string>& jointNames)
+ {
+     constexpr auto errorPrefix = "[YarpRobotControl::setControlMode]";
+@@ -1164,7 +1164,7 @@ bool YarpRobotControl::setControlMode(const std::vector<RobotInterface::ControlM
+ }
+ 
+ std::future<bool>
+-YarpRobotControl::setControlModeAsync(const std::vector<RobotInterface::ControlMode>& controlModes)
++YarpRobotControl::setControlModeAsync(const std::vector<BipedalLocomotion::RobotInterface::ControlMode>& controlModes)
+ {
+     // lambda function to set the control mode
+     auto setControlMode
+@@ -1173,7 +1173,7 @@ YarpRobotControl::setControlModeAsync(const std::vector<RobotInterface::ControlM
+     return std::async(std::launch::async, setControlMode);
+ }
+ 
+-std::future<bool> YarpRobotControl::setControlModeAsync(const RobotInterface::ControlMode& mode)
++std::future<bool> YarpRobotControl::setControlModeAsync(const BipedalLocomotion::RobotInterface::ControlMode& mode)
+ {
+     // lambda function to set the control mode
+     auto setControlMode = [this, mode]() -> bool { return this->setControlMode(mode); };
+@@ -1183,7 +1183,7 @@ std::future<bool> YarpRobotControl::setControlModeAsync(const RobotInterface::Co
+ 
+ bool YarpRobotControl::setReferences(
+     Eigen::Ref<const Eigen::VectorXd> desiredJointValues,
+-    const std::vector<RobotInterface::ControlMode>& controlModes,
++    const std::vector<BipedalLocomotion::RobotInterface::ControlMode>& controlModes,
+     std::optional<Eigen::Ref<const Eigen::VectorXd>> currentJointValues)
+ {
+     if (!m_pimpl->checkControlMode(controlModes))
+@@ -1198,7 +1198,7 @@ bool YarpRobotControl::setReferences(
+ 
+ bool YarpRobotControl::setReferences(
+     Eigen::Ref<const Eigen::VectorXd> desiredJointValues,
+-    const RobotInterface::ControlMode& mode,
++    const BipedalLocomotion::RobotInterface::ControlMode& mode,
+     std::optional<Eigen::Ref<const Eigen::VectorXd>> currentJointValues)
+ {
+     if (!m_pimpl->checkControlMode(mode))
+@@ -1233,10 +1233,10 @@ bool YarpRobotControl::checkMotionDone(bool& motionDone,
+     info.clear();
+ 
+     const auto& jointPositionControlIndex
+-        = m_pimpl->desiredJointValuesAndMode.index[RobotInterface::ControlMode::Position];
++        = m_pimpl->desiredJointValuesAndMode.index[BipedalLocomotion::RobotInterface::ControlMode::Position];
+ 
+     const auto& jointPositionControlDesiredValue
+-        = m_pimpl->desiredJointValuesAndMode.value[RobotInterface::ControlMode::Position];
++        = m_pimpl->desiredJointValuesAndMode.value[BipedalLocomotion::RobotInterface::ControlMode::Position];
+ 
+     for (int i = 0; i < jointPositionControlIndex.size(); i++)
+     {
+@@ -1311,7 +1311,7 @@ bool YarpRobotControl::getJointLimits(Eigen::Ref<Eigen::VectorXd> lowerLimits,
+ bool YarpRobotControl::setReferences(
+     Eigen::Ref<const Eigen::VectorXd> desiredJointValues,
+     const std::vector<int>& jointIndices,
+-    const RobotInterface::ControlMode& controlMode,
++    const BipedalLocomotion::RobotInterface::ControlMode& controlMode,
+     std::optional<Eigen::Ref<const Eigen::VectorXd>> currentJointValues)
+ {
+     std::lock_guard<std::mutex> lock(m_pimpl->subsetMutex);
+@@ -1324,7 +1324,7 @@ bool YarpRobotControl::setReferences(
+ bool YarpRobotControl::setReferences(
+     Eigen::Ref<const Eigen::VectorXd> desiredJointValues,
+     const std::vector<std::string>& jointNames,
+-    const RobotInterface::ControlMode& controlMode,
++    const BipedalLocomotion::RobotInterface::ControlMode& controlMode,
+     std::optional<Eigen::Ref<const Eigen::VectorXd>> currentJointValues)
+ {
+     constexpr auto errorPrefix = "[YarpRobotControl::setReferences]";
+diff --git a/utilities/mas-imu-test/src/MasImuTest.cpp b/utilities/mas-imu-test/src/MasImuTest.cpp
+index 2b8fdba..26215a3 100644
+--- a/utilities/mas-imu-test/src/MasImuTest.cpp
++++ b/utilities/mas-imu-test/src/MasImuTest.cpp
+@@ -832,7 +832,7 @@ bool MasImuTest::MasImuData::saveResults(matioCpp::Struct& logStruct)
+     }
+     else
+     {
+-        matioCpp::StructArray dataArray("data", {m_errorData.size(), 1}, {"RotationError",
++        matioCpp::StructArray dataArray("data", {m_errorData.size(), 1}, std::vector<std::string>{"RotationError",
+                                                                           "RotationFromIMU",
+                                                                           "RotationFromIMUInInertial",
+                                                                           "RotationFromIMUInInertialYawFiltered",

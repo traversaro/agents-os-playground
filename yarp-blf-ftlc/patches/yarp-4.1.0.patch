@@ -1,0 +1,1080 @@
+diff --git a/src/carriers/shmem_carrier/ShmemHybridStream.h b/src/carriers/shmem_carrier/ShmemHybridStream.h
+index 1545369..d766d15 100644
+--- a/src/carriers/shmem_carrier/ShmemHybridStream.h
++++ b/src/carriers/shmem_carrier/ShmemHybridStream.h
+@@ -69,8 +69,8 @@ private:
+ 
+     yarp::os::Contact m_LocalAddress;
+     yarp::os::Contact m_RemoteAddress;
+-    shmem::Socket m_Socket;
+-    shmem::Socket m_Acceptor;
++    shmem_detail::Socket m_Socket;
++    shmem_detail::Socket m_Acceptor;
+ 
+     ShmemInputStreamImpl in;
+     ShmemOutputStreamImpl out;
+diff --git a/src/carriers/shmem_carrier/ShmemInputStream.cpp b/src/carriers/shmem_carrier/ShmemInputStream.cpp
+index 47becdd..68b0ba6 100644
+--- a/src/carriers/shmem_carrier/ShmemInputStream.cpp
++++ b/src/carriers/shmem_carrier/ShmemInputStream.cpp
+@@ -33,7 +33,7 @@ bool ShmemInputStreamImpl::isOk() const
+     return m_bOpen;
+ }
+ 
+-bool ShmemInputStreamImpl::open(int port, shmem::Socket* pSock)
++bool ShmemInputStreamImpl::open(int port, shmem_detail::Socket* pSock)
+ {
+     std::lock_guard<std::recursive_mutex> l_guard(m_generalMutex);
+ 
+@@ -49,24 +49,24 @@ bool ShmemInputStreamImpl::open(int port, shmem::Socket* pSock)
+     // The objects are created by the writer before the handshake. Once they
+     // are opened by the reader, their names are no longer needed, and they
+     // are removed, so that nothing is left behind if a process crashes.
+-    const std::string data_name = shmem::objectName("data", port, 0);
+-    auto map = std::make_unique<shmem::SharedMemory>();
++    const std::string data_name = shmem_detail::objectName("data", port, 0);
++    auto map = std::make_unique<shmem_detail::SharedMemory>();
+     if (!map->open(data_name)) {
+         yCError(SHMEMCARRIER, "ShmemInputStream can't open shared memory");
+         return false;
+     }
+-    shmem::SharedMemory::unlink(data_name);
++    shmem_detail::SharedMemory::unlink(data_name);
+ 
+-    const std::string mtx_name = shmem::objectName("mtx", port);
+-    const std::string sem_name = shmem::objectName("sem", port);
++    const std::string mtx_name = shmem_detail::objectName("mtx", port);
++    const std::string sem_name = shmem_detail::objectName("sem", port);
+     if (!m_AccessMutex.open(mtx_name) || !m_WaitDataSem.open(sem_name)) {
+         yCError(SHMEMCARRIER, "ShmemInputStream can't open semaphores");
+         m_AccessMutex.close();
+         m_WaitDataSem.close();
+         return false;
+     }
+-    shmem::NamedSemaphore::unlink(mtx_name);
+-    shmem::NamedSemaphore::unlink(sem_name);
++    shmem_detail::NamedSemaphore::unlink(mtx_name);
++    shmem_detail::NamedSemaphore::unlink(sem_name);
+ 
+     m_pMap = std::move(map);
+     m_pHeader = static_cast<ShmemHeader_t*>(m_pMap->data());
+@@ -87,13 +87,13 @@ bool ShmemInputStreamImpl::Resize()
+ 
+     yCDebug(SHMEMCARRIER, "input stream resize %d to %d", m_ResizeNum + 1, m_pHeader->newsize);
+ 
+-    const std::string data_name = shmem::objectName("data", m_Port, m_ResizeNum + 1);
+-    auto pNewMap = std::make_unique<shmem::SharedMemory>();
++    const std::string data_name = shmem_detail::objectName("data", m_Port, m_ResizeNum + 1);
++    auto pNewMap = std::make_unique<shmem_detail::SharedMemory>();
+     if (!pNewMap->open(data_name)) {
+         yCError(SHMEMCARRIER, "ShmemInputStream can't open shared memory");
+         return false;
+     }
+-    shmem::SharedMemory::unlink(data_name);
++    shmem_detail::SharedMemory::unlink(data_name);
+     ++m_ResizeNum;
+ 
+     m_pMap = std::move(pNewMap);
+diff --git a/src/carriers/shmem_carrier/ShmemInputStream.h b/src/carriers/shmem_carrier/ShmemInputStream.h
+index 5c50a17..84b73a1 100644
+--- a/src/carriers/shmem_carrier/ShmemInputStream.h
++++ b/src/carriers/shmem_carrier/ShmemInputStream.h
+@@ -25,7 +25,7 @@ public:
+     ~ShmemInputStreamImpl();
+ 
+     bool isOk() const;
+-    bool open(int port, shmem::Socket* pSock);
++    bool open(int port, shmem_detail::Socket* pSock);
+     yarp::conf::ssize_t read(yarp::os::Bytes& b);
+     void close();
+ 
+@@ -43,23 +43,23 @@ protected:
+ 
+     // Protects the shared buffer. A semaphore (used as a binary mutex) is
+     // used instead of a mutex, since it can be released by any thread.
+-    shmem::NamedSemaphore m_AccessMutex;
++    shmem_detail::NamedSemaphore m_AccessMutex;
+ 
+     // Signalled by the writer when new data is available. It must be a
+     // semaphore and not a mutex, since it is released by a different
+     // process (and thread) than the one waiting on it.
+-    shmem::NamedSemaphore m_WaitDataSem;
++    shmem_detail::NamedSemaphore m_WaitDataSem;
+ 
+     std::mutex m_ReadSerializerMutex;
+ 
+     // Mutex for the whole class, to avoid concurrent close and read
+     std::recursive_mutex m_generalMutex;
+ 
+-    std::unique_ptr<shmem::SharedMemory> m_pMap;
++    std::unique_ptr<shmem_detail::SharedMemory> m_pMap;
+     char* m_pData;
+     ShmemHeader_t* m_pHeader;
+ 
+-    shmem::Socket* m_pSock;
++    shmem_detail::Socket* m_pSock;
+ };
+ 
+ #endif
+diff --git a/src/carriers/shmem_carrier/ShmemOutputStream.cpp b/src/carriers/shmem_carrier/ShmemOutputStream.cpp
+index 27c2fe0..f1f3e13 100644
+--- a/src/carriers/shmem_carrier/ShmemOutputStream.cpp
++++ b/src/carriers/shmem_carrier/ShmemOutputStream.cpp
+@@ -38,10 +38,10 @@ void ShmemOutputStreamImpl::unlinkAll()
+     // Remove the names of all the objects created by this writer, they are
+     // no longer needed (the objects survive until all the users close them)
+     for (int i = 0; i <= m_ResizeNum; ++i) {
+-        shmem::SharedMemory::unlink(shmem::objectName("data", m_Port, i));
++        shmem_detail::SharedMemory::unlink(shmem_detail::objectName("data", m_Port, i));
+     }
+-    shmem::NamedSemaphore::unlink(shmem::objectName("mtx", m_Port));
+-    shmem::NamedSemaphore::unlink(shmem::objectName("sem", m_Port));
++    shmem_detail::NamedSemaphore::unlink(shmem_detail::objectName("mtx", m_Port));
++    shmem_detail::NamedSemaphore::unlink(shmem_detail::objectName("sem", m_Port));
+ }
+ 
+ bool ShmemOutputStreamImpl::open(int port, int size)
+@@ -52,14 +52,14 @@ bool ShmemOutputStreamImpl::open(int port, int size)
+     m_Port = port;
+     m_OldMaps.clear();
+ 
+-    auto map = std::make_unique<shmem::SharedMemory>();
+-    if (!map->create(shmem::objectName("data", port, 0), size + sizeof(ShmemHeader_t))) {
++    auto map = std::make_unique<shmem_detail::SharedMemory>();
++    if (!map->create(shmem_detail::objectName("data", port, 0), size + sizeof(ShmemHeader_t))) {
+         yCError(SHMEMCARRIER, "ShmemOutputStream can't create shared memory");
+         return false;
+     }
+ 
+-    if (!m_AccessMutex.create(shmem::objectName("mtx", port), 1, 1)
+-        || !m_WaitDataSem.create(shmem::objectName("sem", port), 0, INT_MAX)) {
++    if (!m_AccessMutex.create(shmem_detail::objectName("mtx", port), 1, 1)
++        || !m_WaitDataSem.create(shmem_detail::objectName("sem", port), 0, INT_MAX)) {
+         yCError(SHMEMCARRIER, "ShmemOutputStream can't create semaphores");
+         m_AccessMutex.close();
+         m_WaitDataSem.close();
+@@ -95,8 +95,8 @@ bool ShmemOutputStreamImpl::Resize(int newsize)
+ {
+     yCDebug(SHMEMCARRIER, "output stream resize %d to %d", m_ResizeNum + 1, newsize);
+ 
+-    auto newMap = std::make_unique<shmem::SharedMemory>();
+-    if (!newMap->create(shmem::objectName("data", m_Port, m_ResizeNum + 1), newsize + sizeof(ShmemHeader_t))) {
++    auto newMap = std::make_unique<shmem_detail::SharedMemory>();
++    if (!newMap->create(shmem_detail::objectName("data", m_Port, m_ResizeNum + 1), newsize + sizeof(ShmemHeader_t))) {
+         yCError(SHMEMCARRIER, "ShmemOutputStream can't create shared memory");
+         return false;
+     }
+diff --git a/src/carriers/shmem_carrier/ShmemOutputStream.h b/src/carriers/shmem_carrier/ShmemOutputStream.h
+index 8d7801d..2bfc6bc 100644
+--- a/src/carriers/shmem_carrier/ShmemOutputStream.h
++++ b/src/carriers/shmem_carrier/ShmemOutputStream.h
+@@ -38,18 +38,18 @@ protected:
+ 
+     // Protects the shared buffer. A semaphore (used as a binary mutex) is
+     // used instead of a mutex, since it can be released by any thread.
+-    shmem::NamedSemaphore m_AccessMutex;
++    shmem_detail::NamedSemaphore m_AccessMutex;
+ 
+     // Signalled by the writer when new data is available. It must be a
+     // semaphore and not a mutex, since it is released by a different
+     // process (and thread) than the one waiting on it.
+-    shmem::NamedSemaphore m_WaitDataSem;
++    shmem_detail::NamedSemaphore m_WaitDataSem;
+ 
+-    std::unique_ptr<shmem::SharedMemory> m_pMap;
++    std::unique_ptr<shmem_detail::SharedMemory> m_pMap;
+     // Segments replaced by a resize, kept alive until the reader has mapped
+     // the new segment (on Windows a segment is destroyed when the last handle
+     // is closed).
+-    std::vector<std::unique_ptr<shmem::SharedMemory>> m_OldMaps;
++    std::vector<std::unique_ptr<shmem_detail::SharedMemory>> m_OldMaps;
+     char* m_pData;
+     ShmemHeader_t* m_pHeader;
+ };
+diff --git a/src/carriers/shmem_carrier/ShmemPlatform.cpp b/src/carriers/shmem_carrier/ShmemPlatform.cpp
+index 5aacae2..283fba5 100644
+--- a/src/carriers/shmem_carrier/ShmemPlatform.cpp
++++ b/src/carriers/shmem_carrier/ShmemPlatform.cpp
+@@ -132,7 +132,7 @@ bool addressToString(const sockaddr_in& addr, std::string& host, int& port)
+ } // namespace
+ 
+ 
+-std::string shmem::objectName(const char* kind, int port, int index)
++std::string shmem_detail::objectName(const char* kind, int port, int index)
+ {
+     std::string name;
+ #if !defined(_WIN32)
+@@ -154,14 +154,14 @@ std::string shmem::objectName(const char* kind, int port, int index)
+  * SharedMemory
+  ******************************************************************************/
+ 
+-shmem::SharedMemory::~SharedMemory()
++shmem_detail::SharedMemory::~SharedMemory()
+ {
+     close();
+ }
+ 
+ #if defined(_WIN32)
+ 
+-bool shmem::SharedMemory::create(const std::string& name, size_t size)
++bool shmem_detail::SharedMemory::create(const std::string& name, size_t size)
+ {
+     close();
+ 
+@@ -196,7 +196,7 @@ bool shmem::SharedMemory::create(const std::string& name, size_t size)
+     return true;
+ }
+ 
+-bool shmem::SharedMemory::open(const std::string& name)
++bool shmem_detail::SharedMemory::open(const std::string& name)
+ {
+     close();
+ 
+@@ -220,7 +220,7 @@ bool shmem::SharedMemory::open(const std::string& name)
+     return true;
+ }
+ 
+-void shmem::SharedMemory::close()
++void shmem_detail::SharedMemory::close()
+ {
+     if (m_data != nullptr) {
+         UnmapViewOfFile(m_data);
+@@ -233,7 +233,7 @@ void shmem::SharedMemory::close()
+     m_size = 0;
+ }
+ 
+-void shmem::SharedMemory::unlink(const std::string& name)
++void shmem_detail::SharedMemory::unlink(const std::string& name)
+ {
+     // Windows kernel objects are destroyed when the last handle is closed
+     YARP_UNUSED(name);
+@@ -241,7 +241,7 @@ void shmem::SharedMemory::unlink(const std::string& name)
+ 
+ #else // POSIX
+ 
+-bool shmem::SharedMemory::create(const std::string& name, size_t size)
++bool shmem_detail::SharedMemory::create(const std::string& name, size_t size)
+ {
+     close();
+ 
+@@ -274,7 +274,7 @@ bool shmem::SharedMemory::create(const std::string& name, size_t size)
+     return true;
+ }
+ 
+-bool shmem::SharedMemory::open(const std::string& name)
++bool shmem_detail::SharedMemory::open(const std::string& name)
+ {
+     close();
+ 
+@@ -304,7 +304,7 @@ bool shmem::SharedMemory::open(const std::string& name)
+     return true;
+ }
+ 
+-void shmem::SharedMemory::close()
++void shmem_detail::SharedMemory::close()
+ {
+     if (m_data != nullptr) {
+         munmap(m_data, m_size);
+@@ -313,7 +313,7 @@ void shmem::SharedMemory::close()
+     m_size = 0;
+ }
+ 
+-void shmem::SharedMemory::unlink(const std::string& name)
++void shmem_detail::SharedMemory::unlink(const std::string& name)
+ {
+     shm_unlink(name.c_str());
+ }
+@@ -325,14 +325,14 @@ void shmem::SharedMemory::unlink(const std::string& name)
+  * NamedSemaphore
+  ******************************************************************************/
+ 
+-shmem::NamedSemaphore::~NamedSemaphore()
++shmem_detail::NamedSemaphore::~NamedSemaphore()
+ {
+     close();
+ }
+ 
+ #if defined(_WIN32)
+ 
+-bool shmem::NamedSemaphore::create(const std::string& name, unsigned int initial, unsigned int max)
++bool shmem_detail::NamedSemaphore::create(const std::string& name, unsigned int initial, unsigned int max)
+ {
+     close();
+ 
+@@ -351,7 +351,7 @@ bool shmem::NamedSemaphore::create(const std::string& name, unsigned int initial
+     return true;
+ }
+ 
+-bool shmem::NamedSemaphore::open(const std::string& name)
++bool shmem_detail::NamedSemaphore::open(const std::string& name)
+ {
+     close();
+ 
+@@ -364,7 +364,7 @@ bool shmem::NamedSemaphore::open(const std::string& name)
+     return true;
+ }
+ 
+-void shmem::NamedSemaphore::close()
++void shmem_detail::NamedSemaphore::close()
+ {
+     if (m_handle != nullptr) {
+         CloseHandle(static_cast<HANDLE>(m_handle));
+@@ -372,13 +372,13 @@ void shmem::NamedSemaphore::close()
+     }
+ }
+ 
+-void shmem::NamedSemaphore::unlink(const std::string& name)
++void shmem_detail::NamedSemaphore::unlink(const std::string& name)
+ {
+     // Windows kernel objects are destroyed when the last handle is closed
+     YARP_UNUSED(name);
+ }
+ 
+-bool shmem::NamedSemaphore::wait()
++bool shmem_detail::NamedSemaphore::wait()
+ {
+     if (m_handle == nullptr) {
+         return false;
+@@ -386,7 +386,7 @@ bool shmem::NamedSemaphore::wait()
+     return WaitForSingleObject(static_cast<HANDLE>(m_handle), INFINITE) == WAIT_OBJECT_0;
+ }
+ 
+-bool shmem::NamedSemaphore::waitFor(double timeout)
++bool shmem_detail::NamedSemaphore::waitFor(double timeout)
+ {
+     if (m_handle == nullptr) {
+         return false;
+@@ -395,7 +395,7 @@ bool shmem::NamedSemaphore::waitFor(double timeout)
+     return WaitForSingleObject(static_cast<HANDLE>(m_handle), ms) == WAIT_OBJECT_0;
+ }
+ 
+-bool shmem::NamedSemaphore::post()
++bool shmem_detail::NamedSemaphore::post()
+ {
+     if (m_handle == nullptr) {
+         return false;
+@@ -405,7 +405,7 @@ bool shmem::NamedSemaphore::post()
+ 
+ #else // POSIX
+ 
+-bool shmem::NamedSemaphore::create(const std::string& name, unsigned int initial, unsigned int max)
++bool shmem_detail::NamedSemaphore::create(const std::string& name, unsigned int initial, unsigned int max)
+ {
+     YARP_UNUSED(max);
+     close();
+@@ -422,7 +422,7 @@ bool shmem::NamedSemaphore::create(const std::string& name, unsigned int initial
+     return true;
+ }
+ 
+-bool shmem::NamedSemaphore::open(const std::string& name)
++bool shmem_detail::NamedSemaphore::open(const std::string& name)
+ {
+     close();
+ 
+@@ -435,7 +435,7 @@ bool shmem::NamedSemaphore::open(const std::string& name)
+     return true;
+ }
+ 
+-void shmem::NamedSemaphore::close()
++void shmem_detail::NamedSemaphore::close()
+ {
+     if (m_handle != nullptr) {
+         sem_close(static_cast<sem_t*>(m_handle));
+@@ -443,12 +443,12 @@ void shmem::NamedSemaphore::close()
+     }
+ }
+ 
+-void shmem::NamedSemaphore::unlink(const std::string& name)
++void shmem_detail::NamedSemaphore::unlink(const std::string& name)
+ {
+     sem_unlink(name.c_str());
+ }
+ 
+-bool shmem::NamedSemaphore::wait()
++bool shmem_detail::NamedSemaphore::wait()
+ {
+     if (m_handle == nullptr) {
+         return false;
+@@ -461,7 +461,7 @@ bool shmem::NamedSemaphore::wait()
+     return true;
+ }
+ 
+-bool shmem::NamedSemaphore::waitFor(double timeout)
++bool shmem_detail::NamedSemaphore::waitFor(double timeout)
+ {
+     if (m_handle == nullptr) {
+         return false;
+@@ -503,7 +503,7 @@ bool shmem::NamedSemaphore::waitFor(double timeout)
+ #endif
+ }
+ 
+-bool shmem::NamedSemaphore::post()
++bool shmem_detail::NamedSemaphore::post()
+ {
+     if (m_handle == nullptr) {
+         return false;
+@@ -518,12 +518,12 @@ bool shmem::NamedSemaphore::post()
+  * Socket
+  ******************************************************************************/
+ 
+-shmem::Socket::~Socket()
++shmem_detail::Socket::~Socket()
+ {
+     close();
+ }
+ 
+-bool shmem::Socket::listen(int port)
++bool shmem_detail::Socket::listen(int port)
+ {
+     ensureSocketInit();
+     close();
+@@ -556,7 +556,7 @@ bool shmem::Socket::listen(int port)
+     return true;
+ }
+ 
+-bool shmem::Socket::accept(Socket& stream)
++bool shmem_detail::Socket::accept(Socket& stream)
+ {
+     stream.close();
+     if (m_fd < 0) {
+@@ -577,7 +577,7 @@ bool shmem::Socket::accept(Socket& stream)
+     return true;
+ }
+ 
+-bool shmem::Socket::connect(const std::string& host, int port)
++bool shmem_detail::Socket::connect(const std::string& host, int port)
+ {
+     ensureSocketInit();
+     close();
+@@ -627,7 +627,7 @@ bool shmem::Socket::connect(const std::string& host, int port)
+     return true;
+ }
+ 
+-bool shmem::Socket::sendAll(const void* data, size_t len)
++bool shmem_detail::Socket::sendAll(const void* data, size_t len)
+ {
+     if (m_fd < 0) {
+         return false;
+@@ -657,7 +657,7 @@ bool shmem::Socket::sendAll(const void* data, size_t len)
+     return true;
+ }
+ 
+-bool shmem::Socket::recvAll(void* data, size_t len)
++bool shmem_detail::Socket::recvAll(void* data, size_t len)
+ {
+     if (m_fd < 0) {
+         return false;
+@@ -681,7 +681,7 @@ bool shmem::Socket::recvAll(void* data, size_t len)
+     return true;
+ }
+ 
+-bool shmem::Socket::isPeerClosed()
++bool shmem_detail::Socket::isPeerClosed()
+ {
+     if (m_fd < 0) {
+         return true;
+@@ -707,7 +707,7 @@ bool shmem::Socket::isPeerClosed()
+ #endif
+ }
+ 
+-bool shmem::Socket::setNonBlocking()
++bool shmem_detail::Socket::setNonBlocking()
+ {
+     if (m_fd < 0) {
+         return false;
+@@ -724,7 +724,7 @@ bool shmem::Socket::setNonBlocking()
+ #endif
+ }
+ 
+-bool shmem::Socket::getLocalAddress(std::string& host, int& port) const
++bool shmem_detail::Socket::getLocalAddress(std::string& host, int& port) const
+ {
+     if (m_fd < 0) {
+         return false;
+@@ -737,7 +737,7 @@ bool shmem::Socket::getLocalAddress(std::string& host, int& port) const
+     return addressToString(addr, host, port);
+ }
+ 
+-bool shmem::Socket::getRemoteAddress(std::string& host, int& port) const
++bool shmem_detail::Socket::getRemoteAddress(std::string& host, int& port) const
+ {
+     if (m_fd < 0) {
+         return false;
+@@ -750,7 +750,7 @@ bool shmem::Socket::getRemoteAddress(std::string& host, int& port) const
+     return addressToString(addr, host, port);
+ }
+ 
+-void shmem::Socket::close()
++void shmem_detail::Socket::close()
+ {
+     if (m_fd >= 0) {
+         closeNativeSocket(toNative(m_fd));
+diff --git a/src/carriers/shmem_carrier/ShmemPlatform.h b/src/carriers/shmem_carrier/ShmemPlatform.h
+index e98f38c..f96ab6a 100644
+--- a/src/carriers/shmem_carrier/ShmemPlatform.h
++++ b/src/carriers/shmem_carrier/ShmemPlatform.h
+@@ -15,7 +15,7 @@
+  * primitives used by the shmem carrier: named shared memory segments, named
+  * inter-process semaphores and TCP sockets.
+  */
+-namespace shmem {
++namespace shmem_detail {
+ 
+ /**
+  * Build the name of a named inter-process object.
+@@ -124,6 +124,6 @@ private:
+     std::intptr_t m_fd {-1};
+ };
+ 
+-} // namespace shmem
++} // namespace shmem_detail
+ 
+ #endif // YARP_SHMEM_SHMEMPLATFORM_H
+diff --git a/src/carriers/shmem_carrier/tests/shmem.cpp b/src/carriers/shmem_carrier/tests/shmem.cpp
+index eb9cbd2..b2b78cb 100644
+--- a/src/carriers/shmem_carrier/tests/shmem.cpp
++++ b/src/carriers/shmem_carrier/tests/shmem.cpp
+@@ -204,7 +204,7 @@ TEST_CASE("carriers::shmem", "[carriers]")
+     Network::setLocalMode(false);
+ }
+ 
+-TEST_CASE("carriers::shmem::rpc", "[carriers]")
++TEST_CASE("carriers::shmem_detail::rpc", "[carriers]")
+ {
+     YARP_REQUIRE_PLUGIN("shmem", "carrier");
+ 
+@@ -242,7 +242,7 @@ TEST_CASE("carriers::shmem::rpc", "[carriers]")
+ // ones run the other side in a different process (see shmem_peer.cpp), so
+ // that the inter-process objects (shared memory, semaphores) are really shared
+ // between two processes.
+-TEST_CASE("carriers::shmem::multiprocess", "[carriers]")
++TEST_CASE("carriers::shmem_detail::multiprocess", "[carriers]")
+ {
+     YARP_REQUIRE_PLUGIN("shmem", "carrier");
+ 
+diff --git a/src/commands/yarpidl_thrift/tests/test3/CMakeLists.txt b/src/commands/yarpidl_thrift/tests/test3/CMakeLists.txt
+index 01dd624..762e5ff 100644
+--- a/src/commands/yarpidl_thrift/tests/test3/CMakeLists.txt
++++ b/src/commands/yarpidl_thrift/tests/test3/CMakeLists.txt
+@@ -17,7 +17,8 @@ target_sources(harness_thrift_test3
+ 
+ target_link_libraries(harness_thrift_test3
+   PRIVATE
+-    YARP_harness
++    YARP::YARP_catch2
++    YARP::YARP_init
+     YARP::YARP_os
+ )
+ 
+diff --git a/src/commands/yarpidl_thrift/tests/test4/CMakeLists.txt b/src/commands/yarpidl_thrift/tests/test4/CMakeLists.txt
+index 5656965..e1493a6 100644
+--- a/src/commands/yarpidl_thrift/tests/test4/CMakeLists.txt
++++ b/src/commands/yarpidl_thrift/tests/test4/CMakeLists.txt
+@@ -21,7 +21,8 @@ target_sources(harness_thrift_test4
+ 
+ target_link_libraries(harness_thrift_test4
+   PRIVATE
+-    YARP_harness
++    YARP::YARP_catch2
++    YARP::YARP_init
+     YARP::YARP_os
+     YARP::YARP_dev
+ )
+diff --git a/src/libYARP_dev/src/yarp/dev/IAmplifierControl.h b/src/libYARP_dev/src/yarp/dev/IAmplifierControl.h
+index 943ab01..4f397dc 100644
+--- a/src/libYARP_dev/src/yarp/dev/IAmplifierControl.h
++++ b/src/libYARP_dev/src/yarp/dev/IAmplifierControl.h
+@@ -9,6 +9,7 @@
+ 
+ #include <yarp/os/Vocab.h>
+ #include <yarp/dev/api.h>
++#include <yarp/dev/ReturnValue.h>
+ 
+ /*! \file IAmplifierControl.h define control board standard interfaces*/
+ 
+diff --git a/src/libYARP_manager/src/yarp/manager/localbroker.cpp b/src/libYARP_manager/src/yarp/manager/localbroker.cpp
+index e16c3ca..e3ddfc1 100644
+--- a/src/libYARP_manager/src/yarp/manager/localbroker.cpp
++++ b/src/libYARP_manager/src/yarp/manager/localbroker.cpp
+@@ -854,7 +854,8 @@ int LocalBroker::waitPipeSignal(int pipe_fd)
+         return PIPE_EVENT;
+ #endif
+ */
+-    if (pselect(pipe_fd + 1, &fd, nullptr, nullptr, &timeout, nullptr)) {
++    struct timeval timeout_us{timeout.tv_sec, timeout.tv_nsec / 1000}; // FTLC has no pselect
++    if (select(pipe_fd + 1, &fd, nullptr, nullptr, &timeout_us)) {
+         return PIPE_EVENT;
+     }
+     return PIPE_TIMEOUT;
+diff --git a/src/libYARP_math/src/yarp/math/RandnScalar.cpp b/src/libYARP_math/src/yarp/math/RandnScalar.cpp
+index af20bd4..4c1897e 100644
+--- a/src/libYARP_math/src/yarp/math/RandnScalar.cpp
++++ b/src/libYARP_math/src/yarp/math/RandnScalar.cpp
+@@ -14,7 +14,7 @@
+ using namespace yarp::sig;
+ using namespace yarp::math;
+ 
+-inline RandScalar *implementation(void *t)
++inline RandScalar *implementationRandn(void *t)
+ {
+     return static_cast<RandScalar*>(t);
+ }
+@@ -33,7 +33,7 @@ RandnScalar::RandnScalar(int seed)
+ 
+ RandnScalar::~RandnScalar()
+ {
+-    delete (implementation(impl));
++    delete (implementationRandn(impl));
+ }
+ 
+ // initialize with a call to "time"
+@@ -49,7 +49,7 @@ void RandnScalar::init(int s)
+     //force re-execution of BoxMuller
+     executeBoxMuller = true;
+     seed=s;
+-    implementation(impl)->init(s);
++    implementationRandn(impl)->init(s);
+ }
+ 
+ double RandnScalar::get(double u, double sigma)
+@@ -76,8 +76,8 @@ void RandnScalar::boxMuller()
+ 
+     while (w >= 1.0)
+     {
+-        x1 = 2.0 * implementation(impl)->get() - 1.0;
+-        x2 = 2.0 * implementation(impl)->get() - 1.0;
++        x1 = 2.0 * implementationRandn(impl)->get() - 1.0;
++        x2 = 2.0 * implementationRandn(impl)->get() - 1.0;
+         w = x1 * x1 + x2 * x2;
+     }
+ 
+diff --git a/src/libYARP_math/src/yarp/math/Vec2D.cpp b/src/libYARP_math/src/yarp/math/Vec2D.cpp
+index 1f566f3..e0e4b08 100644
+--- a/src/libYARP_math/src/yarp/math/Vec2D.cpp
++++ b/src/libYARP_math/src/yarp/math/Vec2D.cpp
+@@ -106,7 +106,7 @@ Vec2DCommon<Derived, Scalar>::Vec2DCommon(const yarp::sig::Vector& v)
+ namespace yarp::math
+ {
+     template <typename Derived>
+-    Derived operator*(const yarp::sig::Matrix& lhs, const Derived& rhs)
++    static Derived multiply(const yarp::sig::Matrix& lhs, const Derived& rhs)
+     {
+         yCAssert(VEC2D, lhs.rows() == 2 && lhs.cols() == 2);
+         Derived result;
+@@ -115,11 +115,6 @@ namespace yarp::math
+         return result;
+     }
+ 
+-    // Explicit instantiations: these are what actually define, and export, the
+-    // three concrete overloads that the friend declarations in Vec2DCommon bind to.
+-    template YARP_math_API Vec2DOfInt    operator*(const yarp::sig::Matrix& lhs, const Vec2DOfInt& rhs);
+-    template YARP_math_API Vec2DOfDouble operator*(const yarp::sig::Matrix& lhs, const Vec2DOfDouble& rhs);
+-    template YARP_math_API Vec2DOfSizet  operator*(const yarp::sig::Matrix& lhs, const Vec2DOfSizet& rhs);
+ } // namespace yarp::math
+ 
+ 
+@@ -158,3 +153,7 @@ yarp::math::Vec2DCommon<Derived, Scalar>::operator yarp::sig::Vector() const
+ template class YARP_math_API yarp::math::Vec2DCommon<Vec2DOfInt, int>;
+ template class YARP_math_API yarp::math::Vec2DCommon<Vec2DOfDouble, double>;
+ template class YARP_math_API yarp::math::Vec2DCommon<Vec2DOfSizet, size_t>;
++
++yarp::math::Vec2DOfInt operator*(const yarp::sig::Matrix& lhs, const yarp::math::Vec2DOfInt& rhs) { return yarp::math::multiply(lhs, rhs); }
++yarp::math::Vec2DOfDouble operator*(const yarp::sig::Matrix& lhs, const yarp::math::Vec2DOfDouble& rhs) { return yarp::math::multiply(lhs, rhs); }
++yarp::math::Vec2DOfSizet operator*(const yarp::sig::Matrix& lhs, const yarp::math::Vec2DOfSizet& rhs) { return yarp::math::multiply(lhs, rhs); }
+diff --git a/src/libYARP_math/src/yarp/math/Vec2D.h b/src/libYARP_math/src/yarp/math/Vec2D.h
+index bff9976..62ebdd7 100644
+--- a/src/libYARP_math/src/yarp/math/Vec2D.h
++++ b/src/libYARP_math/src/yarp/math/Vec2D.h
+@@ -26,9 +26,6 @@ class YARP_math_API vec2D_selector
+ 
+ namespace yarp::math
+ {
+-    template <typename Derived>
+-    Derived operator*(const yarp::sig::Matrix& lhs, const Derived& rhs);
+-
+     template <typename Derived, typename Scalar>
+     class YARP_math_API Vec2DCommon
+     {
+@@ -104,4 +101,10 @@ template <typename T>
+ using Vec2D = typename vec2D_selector<T>::type;
+ }
+ 
++// Global, as the operators of Math.h: FTLC also finds them from the files that do not include this header, and in a namespace they
++// would hide the ones of Math.h. Not a template for the same reason.
++YARP_math_API yarp::math::Vec2DOfInt operator*(const yarp::sig::Matrix& lhs, const yarp::math::Vec2DOfInt& rhs);
++YARP_math_API yarp::math::Vec2DOfDouble operator*(const yarp::sig::Matrix& lhs, const yarp::math::Vec2DOfDouble& rhs);
++YARP_math_API yarp::math::Vec2DOfSizet operator*(const yarp::sig::Matrix& lhs, const yarp::math::Vec2DOfSizet& rhs);
++
+ #endif // YARP_MATH_VEC2D_H
+diff --git a/src/libYARP_os/src/yarp/os/Log.cpp b/src/libYARP_os/src/yarp/os/Log.cpp
+index b4a1fcb..34be2c1 100644
+--- a/src/libYARP_os/src/yarp/os/Log.cpp
++++ b/src/libYARP_os/src/yarp/os/Log.cpp
+@@ -56,7 +56,7 @@ public:
+                const char* id,
+                const double externaltime,
+                const yarp::os::Log::Predicate pred,
+-               const LogComponent& comp);
++               const yarp::os::LogComponent& comp);
+ 
+     void log(yarp::os::Log::LogType type,
+              const char *msg,
+@@ -93,7 +93,7 @@ public:
+                        double systemtime,
+                        double networktime,
+                        double externaltime,
+-                       const LogComponent& comp_name,
++                       const yarp::os::LogComponent& comp_name,
+                        const std::string_view id);
+ 
+     // This is a LogCallback that calls the print callback that is currently
+@@ -132,7 +132,7 @@ public:
+         }
+     }
+ 
+-    static const LogComponent& logInternalComponent();
++    static const yarp::os::LogComponent& logInternalComponent();
+ 
+ #ifdef YARP_HAS_WIN_VT_SUPPORT
+     bool enable_vt_colors();
+@@ -145,7 +145,7 @@ public:
+     double networktime;
+     double externaltime;
+     const yarp::os::Log::Predicate pred;
+-    const LogComponent& comp;
++    const yarp::os::LogComponent& comp;
+     const char* id;
+ 
+     static std::atomic<bool> yarprun_format;
+@@ -650,7 +650,7 @@ yarp::os::impl::LogPrivate::LogPrivate(const char* file,
+                                        const char* id,
+                                        const double externaltime,
+                                        const yarp::os::Log::Predicate pred,
+-                                       const LogComponent& comp) :
++                                       const yarp::os::LogComponent& comp) :
+         file(file),
+         line(line),
+         func(func),
+@@ -793,7 +793,7 @@ void yarp::os::impl::LogPrivate::do_log(yarp::os::Log::LogType type,
+                                         double systemtime,
+                                         double networktime,
+                                         double externaltime,
+-                                        const LogComponent& comp,
++                                        const yarp::os::LogComponent& comp,
+                                         const std::string_view id)
+ {
+     auto* print_cb = (yarprun_format && comp != log_internal_component) ? yarp::os::impl::LogPrivate::print_callback : comp.printCallback(type);
+@@ -946,7 +946,7 @@ yarp::os::Log::Log(const char* file,
+                    unsigned int line,
+                    const char* func,
+                    const Predicate pred,
+-                   const LogComponent& comp) :
++                   const yarp::os::LogComponent& comp) :
+         mPriv(std::make_unique<yarp::os::impl::LogPrivate>(file, line, func, "", 0.0, pred, comp))
+ {
+ }
+@@ -957,7 +957,7 @@ yarp::os::Log::Log(const char* file,
+                    const char* func,
+                    std::string_view id,
+                    const Predicate pred,
+-                   const LogComponent& comp) :
++                   const yarp::os::LogComponent& comp) :
+         mPriv(std::make_unique<yarp::os::impl::LogPrivate>(file, line, func, id.data(), 0.0, pred, comp))
+ {
+ }
+@@ -968,7 +968,7 @@ yarp::os::Log::Log(const char* file,
+                    const char* func,
+                    const double externaltime,
+                    const Predicate pred,
+-                   const LogComponent& comp) :
++                   const yarp::os::LogComponent& comp) :
+         mPriv(std::make_unique<yarp::os::impl::LogPrivate>(file, line, func, "", externaltime, pred, comp))
+ {
+ }
+@@ -981,7 +981,7 @@ yarp::os::Log::Log(const char* file,
+                    std::string_view id,
+                    const double externaltime,
+                    const Predicate pred,
+-                   const LogComponent& comp) :
++                   const yarp::os::LogComponent& comp) :
+         mPriv(std::make_unique<yarp::os::impl::LogPrivate>(file, line, func, id.data(), externaltime, pred, comp))
+ {
+ }
+@@ -1003,7 +1003,7 @@ void yarp::os::Log::do_log(yarp::os::Log::LogType type,
+                            double systemtime,
+                            double networktime,
+                            double externaltime,
+-                           const LogComponent& comp,
++                           const yarp::os::LogComponent& comp,
+                            const std::string_view id)
+ {
+     yarp::os::impl::LogPrivate::do_log(type, msg, file, line, func, systemtime, networktime, externaltime, comp, id);
+diff --git a/src/libYARP_os/src/yarp/os/Os.h b/src/libYARP_os/src/yarp/os/Os.h
+index 99f4ffc..4ff4267 100644
+--- a/src/libYARP_os/src/yarp/os/Os.h
++++ b/src/libYARP_os/src/yarp/os/Os.h
+@@ -26,8 +26,7 @@ namespace yarp::os {
+  *
+  * @deprecated since YARP 3.4.0. Use std::getenv instead.
+  */
+-YARP_DEPRECATED_MSG("Use std::getenv instead")
+-YARP_os_API const char* getenv(const char* var);
++
+ #endif // YARP_NO_DEPRECATED
+ 
+ /**
+@@ -179,8 +178,7 @@ YARP_os_API void getprogname(char* progname, size_t size);
+  *
+  * @deprecated since YARP 3.0.0
+  */
+-YARP_os_DEPRECATED_API_MSG("Use native fork()")
+-int fork();
++
+ #endif // YARP_NO_DEPRECATED
+ 
+ 
+diff --git a/src/libYARP_os/src/yarp/os/ShiftStream.cpp b/src/libYARP_os/src/yarp/os/ShiftStream.cpp
+index 4bc4d34..f777682 100644
+--- a/src/libYARP_os/src/yarp/os/ShiftStream.cpp
++++ b/src/libYARP_os/src/yarp/os/ShiftStream.cpp
+@@ -23,7 +23,7 @@ public:
+ 
+     std::mutex streamMutex;
+     TwoWayStream* stream{nullptr};
+-    NullStream nullStream;
++    yarp::os::NullStream nullStream;
+ };
+ 
+ ShiftStream::Private::Private() = default;
+diff --git a/src/libYARP_os/src/yarp/os/SystemInfo.cpp b/src/libYARP_os/src/yarp/os/SystemInfo.cpp
+index 1d80287..d0a4fb1 100644
+--- a/src/libYARP_os/src/yarp/os/SystemInfo.cpp
++++ b/src/libYARP_os/src/yarp/os/SystemInfo.cpp
+@@ -872,7 +872,7 @@ SystemInfo::ProcessInfo SystemInfo::getProcessInfo(int pid)
+     // scheduling params
+     struct sched_param param;
+     if (sched_getparam(pid, &param) == 0) {
+-        info.schedPriority = param.__sched_priority;
++        info.schedPriority = param.sched_priority;
+     }
+     info.schedPolicy = sched_getscheduler(pid);
+ 
+diff --git a/src/libYARP_os/src/yarp/os/impl/LogForwarder.cpp b/src/libYARP_os/src/yarp/os/impl/LogForwarder.cpp
+index 9a1345d..1f11ae3 100644
+--- a/src/libYARP_os/src/yarp/os/impl/LogForwarder.cpp
++++ b/src/libYARP_os/src/yarp/os/impl/LogForwarder.cpp
+@@ -29,7 +29,7 @@ yarp::os::impl::ThreadedPort::~ThreadedPort()
+     terminate();
+ }
+ 
+-void yarp::os::impl::ThreadedPort::ThreadedPort::run()
++void yarp::os::impl::ThreadedPort::run()
+ {
+     size_t size=0;
+     do
+diff --git a/src/libYARP_os/src/yarp/os/impl/PortCore.cpp b/src/libYARP_os/src/yarp/os/impl/PortCore.cpp
+index cb19487..5db6830 100644
+--- a/src/libYARP_os/src/yarp/os/impl/PortCore.cpp
++++ b/src/libYARP_os/src/yarp/os/impl/PortCore.cpp
+@@ -2097,7 +2097,7 @@ bool PortCore::setProcessSchedulingParam(int priority, int policy)
+ #if defined(__linux__)
+     // set the sched properties of all threads within the process
+     struct sched_param sch_param;
+-    sch_param.__sched_priority = priority;
++    sch_param.sched_priority = priority;
+ 
+     DIR* dir;
+     char path[PATH_MAX];
+diff --git a/src/libYARP_os/src/yarp/os/impl/ThreadImpl.cpp b/src/libYARP_os/src/yarp/os/impl/ThreadImpl.cpp
+index 74b1223..4bdb470 100644
+--- a/src/libYARP_os/src/yarp/os/impl/ThreadImpl.cpp
++++ b/src/libYARP_os/src/yarp/os/impl/ThreadImpl.cpp
+@@ -254,8 +254,8 @@ int ThreadImpl::setPriority(int priority, int policy)
+     }
+     if (active && priority != -1) {
+ #if defined(YARP_HAS_ACE)
+-        if (std::is_same<std::thread::native_handle_type, ACE_hthread_t>::value) {
+-            return ACE_Thread::setprio(thread.native_handle(), priority, policy);
++        if ((sizeof(std::thread::native_handle_type) == sizeof(ACE_hthread_t))) {
++            return ACE_Thread::setprio((ACE_hthread_t)thread.native_handle(), priority, policy);
+         }
+         yCError(THREADIMPL, "Cannot set priority as std::thread::native_handle_type is not ACE_hthread_t");
+ #elif defined(__unix__) || defined(__APPLE__)
+@@ -279,8 +279,8 @@ int ThreadImpl::getPriority()
+     int prio = defaultPriority;
+     if (active) {
+ #if defined(YARP_HAS_ACE)
+-        if (std::is_same<std::thread::native_handle_type, ACE_hthread_t>::value) {
+-            ACE_Thread::getprio(thread.native_handle(), prio);
++        if ((sizeof(std::thread::native_handle_type) == sizeof(ACE_hthread_t))) {
++            ACE_Thread::getprio((ACE_hthread_t)thread.native_handle(), prio);
+         } else {
+             yCError(THREADIMPL, "Cannot get priority without ACE");
+         }
+@@ -306,9 +306,9 @@ int ThreadImpl::getPolicy()
+     int policy = defaultPolicy;
+     if (active) {
+ #if defined(YARP_HAS_ACE)
+-        if (std::is_same<std::thread::native_handle_type, ACE_hthread_t>::value) {
++        if ((sizeof(std::thread::native_handle_type) == sizeof(ACE_hthread_t))) {
+             int prio;
+-            ACE_Thread::getprio(thread.native_handle(), prio, policy);
++            ACE_Thread::getprio((ACE_hthread_t)thread.native_handle(), prio, policy);
+         } else {
+             yCError(THREADIMPL, "Cannot get scheduling policy without ACE");
+         }
+diff --git a/src/libYARP_sig/src/CMakeLists.txt b/src/libYARP_sig/src/CMakeLists.txt
+index 6a50cbf..0e373d0 100644
+--- a/src/libYARP_sig/src/CMakeLists.txt
++++ b/src/libYARP_sig/src/CMakeLists.txt
+@@ -47,7 +47,6 @@ set(YARP_sig_SRCS
+   yarp/sig/LaserMeasurementData.cpp
+   yarp/sig/LayeredImage.cpp
+   yarp/sig/Matrix.cpp
+-  yarp/sig/PointCloud.cpp
+   yarp/sig/PointCloudBase.cpp
+   yarp/sig/PointCloudUtils.cpp
+   yarp/sig/Sound.cpp
+diff --git a/src/libYARP_sig/src/yarp/sig/PointCloudBase.cpp b/src/libYARP_sig/src/yarp/sig/PointCloudBase.cpp
+index fade39b..dbe4d8d 100644
+--- a/src/libYARP_sig/src/yarp/sig/PointCloudBase.cpp
++++ b/src/libYARP_sig/src/yarp/sig/PointCloudBase.cpp
+@@ -170,3 +170,6 @@ size_t PointCloudBase::getOffset(int type_composite, int type_basic) const
+     }
+     return offset;
+ }
++
++// Compiled here and not as its own file: it has only explicit instantiations, and FTLC does not take such a member of a static library
++#include "PointCloud.cpp"
+diff --git a/src/libYARP_sig/src/yarp/sig/Vector.h b/src/libYARP_sig/src/yarp/sig/Vector.h
+index 337cc36..aef93a7 100644
+--- a/src/libYARP_sig/src/yarp/sig/Vector.h
++++ b/src/libYARP_sig/src/yarp/sig/Vector.h
+@@ -55,6 +55,7 @@ class YARP_sig_API yarp::sig::VectorOfDouble : public yarp::sig::VectorOfDoubleD
+     using yarp::sig::VectorOfDoubleData::VectorOfDoubleData;
+     using yarp::sig::VectorBase<VectorOfDouble, double>::VectorBase;
+     using yarp::sig::VectorBase<VectorOfDouble, double>::operator=;
++    VectorOfDouble(std::initializer_list<double> values) : VectorBase<VectorOfDouble, double>(values) {}
+ 
+     /**
+      * Returns a human readable representation of the vector, with formatted numbers.
+@@ -81,6 +82,7 @@ class YARP_sig_API yarp::sig::VectorOfInt : public yarp::sig::VectorOfInt32Data,
+     using yarp::sig::VectorOfInt32Data::VectorOfInt32Data;
+     using yarp::sig::VectorBase<VectorOfInt, int>::VectorBase;
+     using yarp::sig::VectorBase<VectorOfInt, int>::operator=;
++    VectorOfInt(std::initializer_list<int> values) : VectorBase<VectorOfInt, int>(values) {}
+     protected:
+ #ifndef SWIG
+     auto& privVec() { return privdata; }
+@@ -96,6 +98,7 @@ class YARP_sig_API yarp::sig::VectorOfFloat : public yarp::sig::VectorOfFloatDat
+     using yarp::sig::VectorOfFloatData::VectorOfFloatData;
+     using yarp::sig::VectorBase<VectorOfFloat, float>::VectorBase;
+     using yarp::sig::VectorBase<VectorOfFloat, float>::operator=;
++    VectorOfFloat(std::initializer_list<float> values) : VectorBase<VectorOfFloat, float>(values) {}
+ 
+     /**
+      * Returns a human readable representation of the vector, with formatted numbers.
+@@ -122,6 +125,7 @@ class YARP_sig_API yarp::sig::VectorOfString : public yarp::sig::VectorOfStringD
+     using yarp::sig::VectorOfStringData::VectorOfStringData;
+     using yarp::sig::VectorBase<VectorOfString, std::string>::VectorBase;
+     using yarp::sig::VectorBase<VectorOfString, std::string>::operator=;
++    VectorOfString(std::initializer_list<std::string> values) : VectorBase<VectorOfString, std::string>(values) {}
+     protected:
+ #ifndef SWIG
+     auto& privVec() { return privdata; }
+@@ -137,6 +141,7 @@ class YARP_sig_API yarp::sig::VectorOfSizet : public yarp::sig::VectorOfSizetDat
+     using yarp::sig::VectorOfSizetData::VectorOfSizetData;
+     using yarp::sig::VectorBase<VectorOfSizet, size_t>::VectorBase;
+     using yarp::sig::VectorBase<VectorOfSizet, size_t>::operator=;
++    VectorOfSizet(std::initializer_list<size_t> values) : VectorBase<VectorOfSizet, size_t>(values) {}
+     protected:
+ #ifndef SWIG
+     auto& privVec() { return privdata; }
+diff --git a/src/portmonitors/depthimage_to_rgb/CMakeLists.txt b/src/portmonitors/depthimage_to_rgb/CMakeLists.txt
+index d958b5e..7192ab2 100644
+--- a/src/portmonitors/depthimage_to_rgb/CMakeLists.txt
++++ b/src/portmonitors/depthimage_to_rgb/CMakeLists.txt
+@@ -2,7 +2,7 @@
+ # SPDX-License-Identifier: BSD-3-Clause
+ 
+ yarp_prepare_plugin(depthimage_to_rgb
+-  TYPE DepthImageConverter
++  TYPE DepthImageConverterRgb
+   INCLUDE DepthImage2.h
+   CATEGORY portmonitor
+   DEPENDS "ENABLE_yarpcar_portmonitor"
+diff --git a/src/portmonitors/depthimage_to_rgb/DepthImage2.cpp b/src/portmonitors/depthimage_to_rgb/DepthImage2.cpp
+index fe65c11..d4e00cb 100644
+--- a/src/portmonitors/depthimage_to_rgb/DepthImage2.cpp
++++ b/src/portmonitors/depthimage_to_rgb/DepthImage2.cpp
+@@ -47,7 +47,7 @@ void getHeatMapColor(float value, unsigned char& r, unsigned char& g, unsigned c
+     b = ((color[idx2][2] - color[idx1][2])*fractBetween + color[idx1][2])*255;
+ }
+ 
+-bool DepthImageConverter::create(const yarp::os::Property& options)
++bool DepthImageConverterRgb::create(const yarp::os::Property& options)
+ {
+     min = 0.2;
+     max = 10.0;
+@@ -55,21 +55,21 @@ bool DepthImageConverter::create(const yarp::os::Property& options)
+     return true;
+ }
+ 
+-void DepthImageConverter::destroy()
++void DepthImageConverterRgb::destroy()
+ {
+ }
+ 
+-bool DepthImageConverter::setparam(const yarp::os::Property& params)
++bool DepthImageConverterRgb::setparam(const yarp::os::Property& params)
+ {
+     return false;
+ }
+ 
+-bool DepthImageConverter::getparam(yarp::os::Property& params)
++bool DepthImageConverterRgb::getparam(yarp::os::Property& params)
+ {
+     return false;
+ }
+ 
+-bool DepthImageConverter::accept(yarp::os::Things& thing)
++bool DepthImageConverterRgb::accept(yarp::os::Things& thing)
+ {
+     auto* img = thing.cast_as<Image>();
+     if(img == nullptr)
+@@ -90,7 +90,7 @@ bool DepthImageConverter::accept(yarp::os::Things& thing)
+     return false;
+ }
+ 
+-yarp::os::Things& DepthImageConverter::update(yarp::os::Things& thing)
++yarp::os::Things& DepthImageConverterRgb::update(yarp::os::Things& thing)
+ {
+     yarp::sig::Image* img = thing.cast_as<Image>();
+ 
+diff --git a/src/portmonitors/depthimage_to_rgb/DepthImage2.h b/src/portmonitors/depthimage_to_rgb/DepthImage2.h
+index 6743903..d9ae642 100644
+--- a/src/portmonitors/depthimage_to_rgb/DepthImage2.h
++++ b/src/portmonitors/depthimage_to_rgb/DepthImage2.h
+@@ -17,7 +17,7 @@
+   * example usage:
+   * yarp connect /grabber/depth:o /yarpview/img:i tcp+recv.portmonitor+type.dll+file.depthimage_to_rgb
+   */
+-class DepthImageConverter : public yarp::os::MonitorObject
++class DepthImageConverterRgb : public yarp::os::MonitorObject
+ {
+ public:
+     bool create(const yarp::os::Property& options) override;
+diff --git a/tests/header_smoke_test/header_smoke_test.cpp b/tests/header_smoke_test/header_smoke_test.cpp
+index 1c7128f..713b323 100644
+--- a/tests/header_smoke_test/header_smoke_test.cpp
++++ b/tests/header_smoke_test/header_smoke_test.cpp
+@@ -10,7 +10,9 @@
+ 
+ // We verify that the version tested is indeed the requested in the CMakeList.txt,
+ // and not some following version due to some transitive target_compile_features requirement
++#ifndef __FTLC__ // always C++23
+ static_assert(__cplusplus <= 201703L, "This test should be compiled with C++17, or anyhow with the version required in its CMakeLists.txt");
++#endif
+ 
+ int main()
+ {
