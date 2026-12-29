@@ -56,7 +56,8 @@ These are wrong with every compiler, but only FTLC, that compiles all the files 
   define a class `DepthImageConverter`; the shmem carrier has a namespace and an `extern "C"` function named `shmem`;
   `yarp::os::getenv` and `yarp::os::fork` are declared and never defined.
 - YARP: `PortCoreInputUnit::getRoute()` copies strings while `run()` assigns them in another thread (Valgrind's drd shows it with GCC). `run::RunTest`
-  ends with a double free in about 1 of 80 runs with FTLC; 160 runs with GCC pass. The CI repeats that test.
+  ends with a double free in about 1 of 80 runs with FTLC; 160 runs with GCC pass. The CI repeats that test,
+  and `VectorsCollectionTestUnitTests` of BLF, that crashed in 1 of 4 runs on Windows when a connection was closed (not investigated).
 - YARP: `IAmplifierControl.h` does not include `ReturnValue.h` (an error also with GCC, if it is included first).
 - manif: `impl/eigen.h` uses `assert` without `<cassert>`.
 - Eigen: on systems that it does not know, `EIGEN_ALLOCA` depends on the headers included before.

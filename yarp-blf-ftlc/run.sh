@@ -79,7 +79,7 @@ if [ "$what" = yarp ]; then
   # with MSVC: PeriodicThreadTest checks times, and the AppParams tests of the manager remove a file that is still open
   [ "$os $kind" != "windows native" ] || skip="$skip|^os::PeriodicThreadTest$|^manager::AppParams(Failure|Save)Test$"
   # the patch disables the Mach code that gets the name of the process
-  [ "$os $kind" != "macos ftlc" ] || { skip="$skip|^os::PortCoreClientTest$"; ctest --test-dir build-yarp -R '^os::PortCoreClientTest$' --output-on-failure | grep -a -A3 'FAILED:'; }
+  [ "$os $kind" != "macos ftlc" ] || { skip="$skip|^os::PortCoreClientTest$"; ctest --test-dir build-yarp --timeout 300 -R '^os::PortCoreClientTest$' --output-on-failure | grep -a -A3 'FAILED:'; }
   # programs of FTLC cannot fork on Windows (documented), and YARP's test harness puts D:/... in a list of paths separated by ":"
   retry='^run::RunTest$'
   [ "$os $kind" != "windows ftlc" ] || { skip="$skip|^os::(PortCoreClientTest|PortTest::children exit status)$"; retry=; }
@@ -96,7 +96,9 @@ else
   # they are shared libraries
   b+=(-DFRAMEWORK_RUN_MemoryAllocationMonitor_tests=OFF -DFRAMEWORK_COMPILE_YarpDevices=OFF)
   build blf blf "${b[@]}"; grep -aE '^FRAMEWORK_(USE|COMPILE)_[^:]*:BOOL=ON' build-blf/CMakeCache.txt | sed 's/:.*//' | tr '\n' ' '; echo
-  # with MSVC all the checks of this test pass, and then the program aborts when it ends
-  t=(); [ "$os $kind" != "windows native" ] || t=(-E '^VectorsCollectionTestUnitTests$')
-  check blf ${t[@]+"${t[@]}"}; [ $ok = 0 ] && [ $brc = 0 ] && [ $trc = 0 ]
+  # this test uses the network of YARP and crashed once on Windows, maybe for the data race above: run it up to 3 times.
+  # With MSVC all its checks pass, and then the program aborts when it ends
+  slow='^VectorsCollectionTestUnitTests$'; check blf -E "$slow"; all=$trc; trc=0
+  [ "$os $kind" = "windows native" ] || check blf -R "$slow" --repeat until-pass:3
+  [ $ok = 0 ] && [ $brc = 0 ] && [ $all = 0 ] && [ $trc = 0 ]
 fi
