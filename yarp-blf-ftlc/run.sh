@@ -91,9 +91,14 @@ else
   y=$(cd install && find . -name YARPConfig.cmake | head -1 | xargs dirname)
   b=(-DBUILD_TESTING=ON "-DYARP_DIR=$top/install/$y"); for d in casadi cppad Python3 VALGRIND; do b+=("-DFRAMEWORK_USE_$d=OFF"); done
   # the static matioCpp of the port does not link zlib with MSVC
-  [ "$os $kind" != "windows native" ] || b+=(-DFRAMEWORK_USE_matioCpp=OFF)
+  [ "$os $kind" != "windows native" ] || b+=(-DFRAMEWORK_USE_matioCpp=OFF "-DACE_ACE_LIBRARY_RELEASE=$top/vcpkg/installed/$T/lib/ACEs.lib")
   # they are shared libraries
   b+=(-DFRAMEWORK_RUN_MemoryAllocationMonitor_tests=OFF -DFRAMEWORK_COMPILE_YarpDevices=OFF)
   build blf blf "${b[@]}"; grep -aE '^FRAMEWORK_(USE|COMPILE)_[^:]*:BOOL=ON' build-blf/CMakeCache.txt | sed 's/:.*//' | tr '\n' ' '; echo
+  if [ "$os $kind" = "macos ftlc" ]; then # where does this slow test wait?
+    t=$(find build-blf -name VectorsCollectionTestUnitTests -type f | head -1); "$t" > "$O/slow.log" 2>&1 & p=$!
+    for i in 1 2 3 4 5 6; do sleep 4; sample $p 1 -file "$O/sample$i.txt" > /dev/null 2>&1; lsof -nP -a -p $p -i > "$O/lsof$i.txt" 2>&1; done; kill $p
+    grep -hE '^ +[+!:| ]*[0-9]+ ' "$O"/sample*.txt | grep -oE '[a-zA-Z_0-9$]+  \(in lib[a-z_.]*\)' | sort | uniq -c | sort -rn | head -20
+  fi
   check blf; [ $ok = 0 ] && [ $brc = 0 ] && [ $trc = 0 ]
 fi
