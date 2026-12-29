@@ -19,7 +19,11 @@ if [ "$kind" = ftlc ]; then
   T=ftlc; extra=(-GNinja "-DVCPKG_CHAINLOAD_TOOLCHAIN_FILE=$here/triplets/ftlc-toolchain.cmake")
   [ $os != macos ] || extra+=(-DCMAKE_IGNORE_PREFIX_PATH=/opt/homebrew) # shared libraries
   echo "== reproducers"; $PY -I "$here/repro/run.py" "$FTLC" | tee "$O/repro.txt"
-  if [ $os = windows ]; then # an absolute path in angle brackets: found by -c, and not when linking
+  if [ $os = macos ]; then # the library of FTLC does not find the .local name of the machine: every try takes seconds
+    for i in before after; do for c in cc "$FTLC"; do echo "$i /etc/hosts, $(basename "$c"):"; "$c" "$here/repro/hostname.c" -o hn && ./hn; done
+      [ $i = after ] || echo "127.0.0.1 $(hostname)" | sudo tee -a /etc/hosts; done 2>&1 | tee -a "$O/repro.txt"
+  fi
+  if [ $os = windows ]; then # an absolute path in angle brackets: not found
     mkdir -p abs; echo 'int zero() { return 0; }' > abs/h.h
     for q in '<>' '""'; do printf '#include %s%s/abs/h.h%s\nint main() { return zero(); }\n' "${q:0:1}" "$top" "${q:1:1}" > abs/a.cpp
       echo "$(head -1 abs/a.cpp): -c $("$FTLC" -c abs/a.cpp -o abs/a.o 2>&1 | grep -c error) errors, link: $("$FTLC" abs/a.o -o abs/a.exe 2>&1 | grep -m1 error)"; done | tee -a "$O/repro.txt"
@@ -73,8 +77,10 @@ if [ "$what" = yarp ]; then
   skip='^idl::thrift::demo::'
   # with Apple's compiler these fail on GitHub's machines: they check times and the priority of the packets
   [ "$os $kind" != "macos native" ] || skip="$skip|^os::(NetworkTest|PeriodicThreadTest|TimeTest|TimerTest)$"
+  # with MSVC: PeriodicThreadTest checks times, and the AppParams tests of the manager remove a file that is still open
+  [ "$os $kind" != "windows native" ] || skip="$skip|^os::PeriodicThreadTest$|^manager::AppParams(Failure|Save)Test$"
   # programs of FTLC cannot fork on Windows (documented), and YARP's test harness puts D:/... in a list of paths separated by ":"
-  local retry='^run::RunTest$'
+  retry='^run::RunTest$'
   [ "$os $kind" != "windows ftlc" ] || { skip="$skip|^os::(PortCoreClientTest|PortTest::children exit status)$"; retry=; }
   # YARP has a data race (PortCoreInputUnit::getRoute and run) that sometimes ends this test with a double free: run it up to 3 times
   check yarp -E "$skip|^run::RunTest$"; all=$trc

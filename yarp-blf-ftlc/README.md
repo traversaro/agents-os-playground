@@ -2,7 +2,7 @@
 
 Builds [YARP](https://github.com/robotology/yarp) 4.1.0 with ACE and
 [bipedal-locomotion-framework](https://github.com/ami-iit/bipedal-locomotion-framework) (BLF) 0.31.0 with
-[FTLC](https://github.com/rysana-os/ftlc) 0.5.3 on Linux, macOS and Windows, and runs their tests. All the dependencies are static
+[FTLC](https://github.com/rysana-os/ftlc) 0.5.4 on Linux, macOS and Windows, and runs their tests. All the dependencies are static
 libraries that vcpkg builds with the same compiler. Everything is compiled in Release. The `native` jobs do the same with GCC, Apple Clang
 and MSVC, with the same patches.
 
@@ -29,18 +29,17 @@ compiles them all.
 | 07 | Redefinition of `using Y = struct {...};` if the macros before the header are different | ACE | |
 | 11 | The enumerators of `using T = enum {...};` in a class are not found | ACE | |
 | 12 | `#include /**/ <termios.h>` loses the macros of the header | ACE | |
-| 13 | Constructors inherited from two bases: the one with `std::initializer_list` is not found | YARP | |
+| 13 | Constructors inherited from two bases: the one with `std::initializer_list` is not found | YARP | related to #366 |
 | 14 | In a parameter list, the name of the class is taken from its base class | qhull | |
 | 15 | `void n::T::T::run()` is rejected | YARP | #291 |
 | 16 | A nested class defined after a using directive does not see the namespaces around it | YARP, BLF | |
 | 17 | `(std::is_constructible_v<int, A&&...> \|\| (... && ...))` does not parse | toml++ | |
 | 18 | `std::vector::insert` of a class template named `unique_ptr` | Catch2 | |
-| 19 | `f({"a", "b"})` is ambiguous between vectors of `std::string` and of a class made from it | BLF | |
+| 19 | `f({"a", "b"})` is ambiguous between vectors of `std::string` and of a class made from it | BLF | related to #316 |
 | 20 | `std::get` ignores the overloads that a program adds to `std` (the standard does not allow them) | BLF | |
 | 21 | `'m' is a protected member` if a default argument is the first use of a class whose base is a typedef | BLF (Eigen) | |
 
-On Windows, a file with `#include <D:/absolute/path.h>`
-compiles with `-c`, and does not link.
+On Windows, `#include <D:/absolute/path.h>` does not work (`#include "D:/absolute/path.h"` does).
 
 Missing in the library: `backtrace`, `pselect`, `clock_settime`, `swab`, `telldir`, `seekdir`, `gethostbyaddr`, `getprotobynumber`,
 `if_nameindex`, `struct ifreq`, `NFDBITS`, `LOG_MASK`, `__sched_priority`. `-fchar8_t` and `-fstdarg-opt` are rejected.
