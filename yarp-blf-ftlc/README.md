@@ -38,6 +38,7 @@ compiles them all.
 | 19 | `f({"a", "b"})` is ambiguous between vectors of `std::string` and of a class made from it | BLF | related to #316 |
 | 20 | `std::get` ignores the overloads that a program adds to `std` (the standard does not allow them) | BLF | |
 | 21 | `'m' is a protected member` if a default argument is the first use of a class whose base is a typedef | BLF (Eigen) | |
+| 22 | `#undef` of a constant of the library is ignored: `#ifdef EINTR` is true after `#undef EINTR` | YARP | |
 
 On macOS, `gethostname()` cuts the name after 64 characters (`repro/hostname.c`), and data that was written with `TCP_CORK` arrives 5 seconds
 after the option is removed, because FTLC maps it to `TCP_NOPUSH` (`repro/cork.c`). YARP does this for every message.

@@ -450,7 +450,7 @@ index 9c4f4bc..d478d7a 100644
      DIR* dir;
      char path[PATH_MAX];
 diff --git a/src/libYARP_os/src/yarp/os/impl/SocketTwoWayStream.h b/src/libYARP_os/src/yarp/os/impl/SocketTwoWayStream.h
-index de62adb..5436c04 100644
+index de62adb..382ddbe 100644
 --- a/src/libYARP_os/src/yarp/os/impl/SocketTwoWayStream.h
 +++ b/src/libYARP_os/src/yarp/os/impl/SocketTwoWayStream.h
 @@ -26,6 +26,11 @@
@@ -458,13 +458,40 @@ index de62adb..5436c04 100644
  #endif
  
 +// FTLC maps TCP_CORK to TCP_NOPUSH on macOS, but there the data is not sent when it is removed
-+#if defined(__FTLC__) && defined(__APPLE__)
-+#    undef TCP_CORK
++#if defined(TCP_CORK) && !(defined(__FTLC__) && defined(__APPLE__))
++#    define YARP_USE_TCP_CORK
 +#endif
 +
  YARP_DECLARE_LOG_COMPONENT(SOCKETTWOWAYSTREAM)
  
  namespace yarp::os::impl {
+@@ -158,7 +163,7 @@ public:
+ 
+     void flush() override
+     {
+-#ifdef TCP_CORK
++#ifdef YARP_USE_TCP_CORK
+         int status = 0;
+         int sizeInt = sizeof(int);
+         stream.get_option(IPPROTO_TCP, TCP_CORK, &status, &sizeInt);
+@@ -184,7 +189,7 @@ public:
+ 
+     void beginPacket() override
+     {
+-#ifdef TCP_CORK
++#ifdef YARP_USE_TCP_CORK
+         // Set CORK
+         int one = 1;
+         stream.set_option(IPPROTO_TCP, TCP_CORK, &one, sizeof(int));
+@@ -193,7 +198,7 @@ public:
+ 
+     void endPacket() override
+     {
+-#ifdef TCP_CORK
++#ifdef YARP_USE_TCP_CORK
+         // Remove CORK
+         int zero = 0;
+         stream.set_option(IPPROTO_TCP, TCP_CORK, &zero, sizeof(int));
 diff --git a/src/libYARP_os/src/yarp/os/impl/ThreadImpl.cpp b/src/libYARP_os/src/yarp/os/impl/ThreadImpl.cpp
 index 74b1223..4bdb470 100644
 --- a/src/libYARP_os/src/yarp/os/impl/ThreadImpl.cpp
