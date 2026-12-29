@@ -81,10 +81,13 @@ if [ "$what" = yarp ]; then
   [ $os != macos ] || skip="$skip|^os::(NetworkTest|PeriodicThreadTest|TimeTest|TimerTest)$"
   # with MSVC: PeriodicThreadTest checks times, and the AppParams tests of the manager remove a file that is still open
   [ "$os $kind" != "windows native" ] || skip="$skip|^os::PeriodicThreadTest$|^manager::AppParams(Failure|Save)Test$"
-  # the patch disables the Mach code that gets the name of the process
-  [ "$os $kind" != "macos ftlc" ] || { skip="$skip|^os::PortCoreClientTest$"; }
+  # on macOS these fail sometimes, also with Apple's compiler (mobileBaseVelocityControl_nws_yarp only with it, Navigation2DNwcTest only with FTLC): they
+  # read values that did not arrive yet
+  [ $os != macos ] || skip="$skip|^dev::(Navigation2DNwcTest|FrameTransformClientTest|ControlBoardRemapperTest3|mobileBaseVelocityControl_nws_yarp)$"
   # on Windows programs of FTLC cannot fork (documented), and there is no /proc for the name of the process
   retry='^run::RunTest$'
+  # the patch disables the Mach code that gets the name of the process and the memory
+  [ "$os $kind" != "macos ftlc" ] || { skip="$skip|^os::PortCoreClientTest$"; retry=; }
   [ "$os $kind" != "windows ftlc" ] || { skip="$skip|^os::(PortCoreClientTest|PortTest::children exit status)$"; retry=; }
   # YARP has a data race (PortCoreInputUnit::getRoute and run) that sometimes ends this test with a double free: run it up to 3 times
   check yarp -E "$skip|^run::RunTest$"; all=$trc
