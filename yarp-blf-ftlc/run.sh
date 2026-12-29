@@ -17,6 +17,7 @@ if [ "$kind" = ftlc ]; then
   FTLC_AR=$(command -v ar); [ $os != macos ] || FTLC_AR=$(ls -d /opt/homebrew/opt/llvm*/bin/llvm-ar | head -1)
   [ $os != windows ] || { FTLC_AR=$(cygpath -m "$FTLC_AR"); FTLC_AR=${FTLC_AR%.exe}.exe; }; export FTLC_AR
   T=ftlc; extra=(-GNinja "-DVCPKG_CHAINLOAD_TOOLCHAIN_FILE=$here/triplets/ftlc-toolchain.cmake")
+  [ $os != macos ] || extra+=(-DCMAKE_IGNORE_PREFIX_PATH=/opt/homebrew) # shared libraries
   echo "== reproducers"; $PY -I "$here/repro/run.py" "$FTLC" | tee "$O/repro.txt"
   if [ $os = windows ]; then # an absolute path in angle brackets: found by -c, and not when linking
     mkdir -p abs; echo 'int zero() { return 0; }' > abs/h.h
@@ -53,14 +54,14 @@ build() { # name source options...: configure and build in ./build-name
   echo "build exit code $brc, $((SECONDS-s)) s, failed steps: $(grep -c '^FAILED' "$O/$n-build.log")"
   [ $brc = 0 ] || grep -aE 'error[: ]|Killed' "$O/$n-build.log" | cut -c1-300 | sort | uniq -c | sort -rn | head -40; }
 check() { # name ctest-options...: run the tests, one at a time because YARP's tests use the same ports
-  local n=$1 k=""; shift; [ "$1" != -R ] || k=-run; echo "== $n: test $*"
+  local n=$1 k=""; shift; [ "${1:-}" != -R ] || k=-run; echo "== $n: test $*"
   # yarprun's test starts a program that is in the folder of the tests
   ( cd "build-$n"; export PATH="$PWD/bin:$PWD/bin/Release:$PATH"; ctest -C Release -j1 --timeout 300 --output-on-failure --output-junit "$O/$n-tests$k.xml" "$@" > "$O/$n-tests$k.log" 2>&1 ); trc=$?
   grep -aE 'tests passed|\((Failed|Timeout|SEGFAULT|Not Run|Subprocess aborted|ILLEGAL|Exit code.*|Disabled)\)$' "$O/$n-tests$k.log"
   [ -z "${GITHUB_STEP_SUMMARY:-}" ] || echo "**$n $os $kind**: build exit $brc; $(grep -aE 'tests passed' "$O/$n-tests$k.log")" >> "$GITHUB_STEP_SUMMARY"; }
 
 common=(-DYARP_COMPILE_GUIS=OFF -DYARP_COMPILE_BINDINGS=OFF -DCMAKE_DISABLE_FIND_PACKAGE_Python=ON -DCMAKE_DISABLE_FIND_PACKAGE_GLIB2=ON -DCMAKE_DISABLE_FIND_PACKAGE_GObject=ON
-  -DCMAKE_DISABLE_FIND_PACKAGE_Qt5=ON -DCMAKE_DISABLE_FIND_PACKAGE_Qt6=ON -DCMAKE_DISABLE_FIND_PACKAGE_OpenCV=ON -DCMAKE_DISABLE_FIND_PACKAGE_Libedit=ON -DCMAKE_DISABLE_FIND_PACKAGE_JPEG=ON "-DCMAKE_INSTALL_PREFIX=$top/install")
+  -DCMAKE_DISABLE_FIND_PACKAGE_Qt5=ON -DCMAKE_DISABLE_FIND_PACKAGE_Qt6=ON -DCMAKE_DISABLE_FIND_PACKAGE_OpenCV=ON -DCMAKE_DISABLE_FIND_PACKAGE_Libedit=ON -DCMAKE_DISABLE_FIND_PACKAGE_JPEG=ON -DCMAKE_DISABLE_FIND_PACKAGE_PNG=ON "-DCMAKE_INSTALL_PREFIX=$top/install")
 # YARP looks for the names of the shared ACE library
 [ "$os $kind" != "windows native" ] || common+=("-DACE_ACE_LIBRARY_RELEASE=$top/vcpkg/installed/$T/lib/ACEs.lib")
 # FTLC has the header execinfo.h, but it is empty
@@ -71,10 +72,13 @@ if [ "$what" = yarp ]; then
   # idl::thrift::demo::* configures another project, that does not get the vcpkg paths and the compiler
   skip='^idl::thrift::demo::'
   # with Apple's compiler these fail on GitHub's machines: they check times and the priority of the packets
-  [ "$os $kind" != "macos native" ] || skip="$skip|^os::(NetworkTest|PeriodicThreadTest|TimeTest)$"
+  [ "$os $kind" != "macos native" ] || skip="$skip|^os::(NetworkTest|PeriodicThreadTest|TimeTest|TimerTest)$"
+  # programs of FTLC cannot fork on Windows (documented), and YARP's test harness puts D:/... in a list of paths separated by ":"
+  local retry='^run::RunTest$'
+  [ "$os $kind" != "windows ftlc" ] || { skip="$skip|^os::(PortCoreClientTest|PortTest::children exit status)$"; retry=; }
   # YARP has a data race (PortCoreInputUnit::getRoute and run) that sometimes ends this test with a double free: run it up to 3 times
   check yarp -E "$skip|^run::RunTest$"; all=$trc
-  check yarp -R '^run::RunTest$' --repeat until-pass:3; [ $ok = 0 ] && [ $all = 0 ] && [ $trc = 0 ]
+  [ -z "$retry" ] || check yarp -R "$retry" --repeat until-pass:3; [ $ok = 0 ] && [ $all = 0 ] && [ $trc = 0 ]
 else
   build yarp yarp -DYARP_COMPILE_TESTS=OFF "${common[@]}"; ok=$brc
   cmake --install build-yarp --config Release > "$O/yarp-install.log" 2>&1 || tail -5 "$O/yarp-install.log"

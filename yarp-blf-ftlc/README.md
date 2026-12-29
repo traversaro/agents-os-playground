@@ -37,9 +37,9 @@ compiles them all.
 | 18 | `std::vector::insert` of a class template named `unique_ptr` | Catch2 | |
 | 19 | `f({"a", "b"})` is ambiguous between vectors of `std::string` and of a class made from it | BLF | |
 | 20 | `std::get` ignores the overloads that a program adds to `std` (the standard does not allow them) | BLF | |
+| 21 | `'m' is a protected member` if a default argument is the first use of a class whose base is a typedef | BLF (Eigen) | |
 
-Without a small example yet: a class instantiated for the first time by a default argument is refused (`'m_storage' is a protected member`,
-`f(double s = 1, const Eigen::VectorXd& a = Eigen::Vector3d(1, 2, 3))`). On Windows, a file with `#include <D:/absolute/path.h>`
+On Windows, a file with `#include <D:/absolute/path.h>`
 compiles with `-c`, and does not link.
 
 Missing in the library: `backtrace`, `pselect`, `clock_settime`, `swab`, `telldir`, `seekdir`, `gethostbyaddr`, `getprotobynumber`,
