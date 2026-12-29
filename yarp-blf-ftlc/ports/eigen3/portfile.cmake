@@ -11,6 +11,10 @@ vcpkg_from_gitlab(
         ftlc-is-base-of.patch
 )
 
+# On systems that Eigen does not know (FTLC on Windows) it uses alloca only if a header included before defines the macro, and its
+# templates are then different from file to file
+vcpkg_replace_string("${SOURCE_PATH}/Eigen/src/Core/util/Memory.h" "#if !defined EIGEN_ALLOCA && !defined EIGEN_GPU_COMPILE_PHASE" "#ifdef __FTLC__\n#include <alloca.h>\n#define EIGEN_ALLOCA alloca\n#endif\n#if !defined EIGEN_ALLOCA && !defined EIGEN_GPU_COMPILE_PHASE")
+
 vcpkg_cmake_configure(
     SOURCE_PATH "${SOURCE_PATH}"
     OPTIONS

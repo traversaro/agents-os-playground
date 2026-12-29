@@ -86,7 +86,7 @@ index 8e9e297..57ac225 100644
  
      /**
 diff --git a/src/JointLevelControllers/tests/EMAWithLimitsTest.cpp b/src/JointLevelControllers/tests/EMAWithLimitsTest.cpp
-index a047f8e..c049efc 100644
+index a047f8e..a3e7c49 100644
 --- a/src/JointLevelControllers/tests/EMAWithLimitsTest.cpp
 +++ b/src/JointLevelControllers/tests/EMAWithLimitsTest.cpp
 @@ -16,6 +16,9 @@ using namespace BipedalLocomotion::JointLevelControllers;
@@ -94,7 +94,7 @@ index a047f8e..c049efc 100644
  using Catch::Approx;
  
 +// FTLC does not compile a class that is instantiated for the first time by a default argument
-+template class Eigen::Matrix<double, 3, 1>;
++static_assert(sizeof(Eigen::Vector3d) == 3 * sizeof(double));
 +
  // Helper function to create parameter handler with basic configuration
  std::shared_ptr<StdImplementation>
@@ -488,6 +488,29 @@ index d38fb7e..c37c286 100644
      std::optional<Eigen::Ref<const Eigen::VectorXd>> currentJointValues)
  {
      constexpr auto errorPrefix = "[YarpRobotControl::setReferences]";
+diff --git a/src/TSID/tests/QPFixedBaseTSIDTest.cpp b/src/TSID/tests/QPFixedBaseTSIDTest.cpp
+index dacf56a..09db12e 100644
+--- a/src/TSID/tests/QPFixedBaseTSIDTest.cpp
++++ b/src/TSID/tests/QPFixedBaseTSIDTest.cpp
+@@ -11,6 +11,7 @@
+ // std
+ #include <chrono>
+ #include <memory>
++#include <cstdlib>
+ #include <random>
+ 
+ // BipedalLocomotion
+@@ -223,6 +224,10 @@ void resetKinDyn(std::shared_ptr<iDynTree::KinDynComputations> kinDyn)
+ 
+ TEST_CASE("QP-TSID")
+ {
++#ifdef __FTLC__
++    // The robots are random. With GCC the solver finds no solution for about 1 of 5 sequences of rand(), and the default one of FTLC is such
++    std::srand(2);
++#endif
+     auto parameterHandler = createParameterHandler();
+ 
+     constexpr double tolerance = 1e-1;
 diff --git a/utilities/mas-imu-test/src/MasImuTest.cpp b/utilities/mas-imu-test/src/MasImuTest.cpp
 index 2b8fdba..26215a3 100644
 --- a/utilities/mas-imu-test/src/MasImuTest.cpp

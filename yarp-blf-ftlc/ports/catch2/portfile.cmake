@@ -19,6 +19,8 @@ vcpkg_check_features(OUT_FEATURE_OPTIONS OPTIONS
 
 # FTLC does not find the name of the class template in this parameter, when it is used from std::vector::insert
 vcpkg_replace_string("${SOURCE_PATH}/src/catch2/internal/catch_unique_ptr.hpp" "operator=(unique_ptr<U>&& from)" "operator=(Catch::Detail::unique_ptr<U>&& from)")
+# FTLC has no inline assembly for arm64 macOS
+vcpkg_replace_string("${SOURCE_PATH}/src/catch2/internal/catch_debugger.hpp" "#if !defined(CATCH_BREAK_INTO_DEBUGGER)" "#if defined(__FTLC__) && defined(__aarch64__)\n    #define CATCH_BREAK_INTO_DEBUGGER() []{}()\n#endif\n\n#if !defined(CATCH_BREAK_INTO_DEBUGGER)")
 vcpkg_cmake_configure(
     SOURCE_PATH "${SOURCE_PATH}"
     OPTIONS

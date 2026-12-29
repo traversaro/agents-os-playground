@@ -68,12 +68,6 @@ vcpkg_add_to_path("${PERL_PATH}")
 vcpkg_cmake_get_vars(cmake_vars_file)
 include("${cmake_vars_file}")
 
-# ACE's makefiles do not use the CMake toolchain: tell them which compiler to use
-set(FTLC_MACROS "")
-if(TARGET_TRIPLET STREQUAL "ftlc")
-  set(FTLC_MACROS "CC=$ENV{FTLC}\nCXX=$ENV{FTLC}\nLD=$ENV{FTLC}\nDLD=$ENV{FTLC}\nAR=$ENV{FTLC_AR}\nARFLAGS=$ENV{FTLC_ARFLAGS}\nRANLIB=true\n")
-endif()
-
 # Add ace/config.h file
 # see https://htmlpreview.github.io/?https://github.com/DOCGroup/ACE_TAO/blob/master/ACE/ACE-INSTALL.html
 if(VCPKG_TARGET_IS_WINDOWS)
@@ -93,11 +87,11 @@ if(VCPKG_TARGET_IS_WINDOWS)
 elseif(VCPKG_TARGET_IS_LINUX)
   set(SOLUTION_TYPE gnuace)
   set(config_h_contents "#include \"ace/config-linux.h\"\n")
-  file(WRITE "${ACE_ROOT}/include/makeinclude/platform_macros.GNU" "debug=0\noptimize=1\nCCFLAGS += -fPIC\ninclude $(ACE_ROOT)/include/makeinclude/platform_linux.GNU\n${FTLC_MACROS}")
+  file(WRITE "${ACE_ROOT}/include/makeinclude/platform_macros.GNU" "debug=0\noptimize=1\nCCFLAGS += -fPIC\ninclude $(ACE_ROOT)/include/makeinclude/platform_linux.GNU")
 elseif(VCPKG_TARGET_IS_OSX)
   set(SOLUTION_TYPE gnuace)
   set(config_h_contents "#include \"ace/config-macosx.h\"\n")
-  file(WRITE "${ACE_ROOT}/include/makeinclude/platform_macros.GNU" "debug=0\noptimize=1\ninclude $(ACE_ROOT)/include/makeinclude/platform_macosx.GNU\n${FTLC_MACROS}")
+  file(WRITE "${ACE_ROOT}/include/makeinclude/platform_macros.GNU" "debug=0\noptimize=1\ninclude $(ACE_ROOT)/include/makeinclude/platform_macosx.GNU")
 elseif (VCPKG_TARGET_IS_ANDROID)
   set(SOLUTION_TYPE gnuace)
   set(config_h_contents "#include \"ace/config-android.h\"\n")
@@ -124,8 +118,18 @@ foreach(f IN LISTS ace_files)
 endforeach()
 # the enumerators of "using T = enum { ... };" are not found in a class
 execute_process(COMMAND "${PERL}" -0pi -e "s/using (MASK_TYPE|Signal_Strategy) = enum(\\s*\\{[^}]*\\});/typedef enum$2 $1;/" "${ACE_SOURCE_PATH}/Log_Msg.h" "${ACE_SOURCE_PATH}/MEM_IO.h" COMMAND_ERROR_IS_FATAL ANY)
+execute_process(COMMAND "${PERL}" -pi -e "s/ifr->ifr_addr\\.sa_len/ACE_FTLC_SA_LEN (ifr->ifr_addr)/g" "${ACE_SOURCE_PATH}/SOCK_Dgram_Bcast.cpp" "${ACE_SOURCE_PATH}/OS_NS_netdb.cpp" COMMAND_ERROR_IS_FATAL ANY)
 # `using X = union {...};`: FTLC does not accept it in more than one file
 execute_process(COMMAND "${PERL}" -0pi -e "s/using ACE_YYSTYPE = union/union ACE_YYSTYPE/" "${ACE_SOURCE_PATH}/Svc_Conf.h" COMMAND_ERROR_IS_FATAL ANY)
+
+if(TARGET_TRIPLET STREQUAL "ftlc")
+  file(COPY "${CMAKE_CURRENT_LIST_DIR}/ace-sources.txt" "${CMAKE_CURRENT_LIST_DIR}/ace-headers.txt" DESTINATION "${ACE_ROOT}")
+  configure_file("${CMAKE_CURRENT_LIST_DIR}/CMakeLists-ftlc.txt" "${ACE_ROOT}/CMakeLists.txt" COPYONLY)
+  vcpkg_cmake_configure(SOURCE_PATH "${ACE_ROOT}")
+  vcpkg_cmake_install()
+  vcpkg_install_copyright(FILE_LIST "${ACE_ROOT}/COPYING")
+  return()
+endif()
 
 if(VCPKG_TARGET_IS_UWP)
   set(MPC_VALUE_TEMPLATE -value_template link_options+=/APPCONTAINER)

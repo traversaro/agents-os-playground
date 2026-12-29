@@ -1,3 +1,18 @@
+diff --git a/extern/catch2/catch2/catch_amalgamated.hpp b/extern/catch2/catch2/catch_amalgamated.hpp
+index 694fe1e..a889234 100644
+--- a/extern/catch2/catch2/catch_amalgamated.hpp
++++ b/extern/catch2/catch2/catch_amalgamated.hpp
+@@ -8796,6 +8796,10 @@ namespace Catch {
+     #define CATCH_TRAP() DebugBreak()
+ #endif
+ 
++// FTLC has no inline assembly for arm64 macOS
++#if defined(__FTLC__) && defined(__aarch64__)
++    #define CATCH_BREAK_INTO_DEBUGGER() []{}()
++#endif
+ #ifndef CATCH_BREAK_INTO_DEBUGGER
+     #ifdef CATCH_TRAP
+         #define CATCH_BREAK_INTO_DEBUGGER() []{ if( Catch::isDebuggerActive() ) { CATCH_TRAP(); } }()
 diff --git a/src/carriers/shmem_carrier/ShmemHybridStream.h b/src/carriers/shmem_carrier/ShmemHybridStream.h
 index 1545369..d766d15 100644
 --- a/src/carriers/shmem_carrier/ShmemHybridStream.h
@@ -593,7 +608,7 @@ index 943ab01..4f397dc 100644
  /*! \file IAmplifierControl.h define control board standard interfaces*/
  
 diff --git a/src/libYARP_manager/src/yarp/manager/localbroker.cpp b/src/libYARP_manager/src/yarp/manager/localbroker.cpp
-index e16c3ca..e3ddfc1 100644
+index e16c3ca..89e9b70 100644
 --- a/src/libYARP_manager/src/yarp/manager/localbroker.cpp
 +++ b/src/libYARP_manager/src/yarp/manager/localbroker.cpp
 @@ -854,7 +854,8 @@ int LocalBroker::waitPipeSignal(int pipe_fd)
@@ -601,7 +616,7 @@ index e16c3ca..e3ddfc1 100644
  #endif
  */
 -    if (pselect(pipe_fd + 1, &fd, nullptr, nullptr, &timeout, nullptr)) {
-+    struct timeval timeout_us{timeout.tv_sec, timeout.tv_nsec / 1000}; // FTLC has no pselect
++    struct timeval timeout_us{timeout.tv_sec, static_cast<suseconds_t>(timeout.tv_nsec / 1000)}; // FTLC has no pselect
 +    if (select(pipe_fd + 1, &fd, nullptr, nullptr, &timeout_us)) {
          return PIPE_EVENT;
      }
@@ -847,9 +862,63 @@ index 4bc4d34..f777682 100644
  
  ShiftStream::Private::Private() = default;
 diff --git a/src/libYARP_os/src/yarp/os/SystemInfo.cpp b/src/libYARP_os/src/yarp/os/SystemInfo.cpp
-index 1d80287..d0a4fb1 100644
+index 1d80287..b45fbed 100644
 --- a/src/libYARP_os/src/yarp/os/SystemInfo.cpp
 +++ b/src/libYARP_os/src/yarp/os/SystemInfo.cpp
+@@ -30,7 +30,7 @@ using namespace yarp::os;
+ 
+ extern char** environ;
+ 
+-#elif defined(__APPLE__)
++#elif (defined(__APPLE__) && !defined(__FTLC__))
+ #    include <mach/mach.h>
+ #    include <pwd.h>
+ #    include <sstream>
+@@ -283,7 +283,7 @@ SystemInfo::MemoryInfo SystemInfo::getMemoryInfo()
+         }
+         fclose(procmem);
+     }
+-#elif defined(__APPLE__)
++#elif (defined(__APPLE__) && !defined(__FTLC__))
+ 
+     vm_size_t page_size;
+     mach_port_t mach_port;
+@@ -345,7 +345,7 @@ SystemInfo::StorageInfo SystemInfo::getStorageInfo()
+ 
+ #endif
+ 
+-#if defined(__APPLE__)
++#if (defined(__APPLE__) && !defined(__FTLC__))
+     std::string strHome = getUserInfo().homeDir;
+     if (strHome.empty())
+         strHome = "/";
+@@ -552,7 +552,7 @@ SystemInfo::ProcessorInfo SystemInfo::getProcessorInfo()
+     if (uname(&uts) == 0) {
+         processor.architecture = uts.machine;
+     }
+-#elif defined(__APPLE__)
++#elif (defined(__APPLE__) && !defined(__FTLC__))
+     //    std::string architecture;
+ 
+     int mib[] = {CTL_HW, HW_CPU_FREQ};
+@@ -727,7 +727,7 @@ SystemInfo::PlatformInfo SystemInfo::getPlatformInfo()
+ 
+ #endif
+ 
+-#if defined(__APPLE__)
++#if (defined(__APPLE__) && !defined(__FTLC__))
+ 
+     char buff[513];
+     size_t buffLen = 512;
+@@ -810,7 +810,7 @@ SystemInfo::LoadInfo SystemInfo::getLoadInfo()
+     }
+ #endif
+ 
+-#if defined(__APPLE__)
++#if (defined(__APPLE__) && !defined(__FTLC__))
+ 
+     mach_msg_type_number_t count = HOST_CPU_LOAD_INFO_COUNT;
+     host_cpu_load_info_data_t cpu_load;
 @@ -872,7 +872,7 @@ SystemInfo::ProcessInfo SystemInfo::getProcessInfo(int pid)
      // scheduling params
      struct sched_param param;
@@ -858,6 +927,15 @@ index 1d80287..d0a4fb1 100644
 +        info.schedPriority = param.sched_priority;
      }
      info.schedPolicy = sched_getscheduler(pid);
+ 
+@@ -949,7 +949,7 @@ SystemInfo::ProcessInfo SystemInfo::getProcessInfo(int pid)
+     } // end if WbemLocator
+ 
+     CoUninitialize();
+-#elif defined(__APPLE__)
++#elif (defined(__APPLE__) && !defined(__FTLC__))
+     kinfo_proc procInfo;
+     size_t length = sizeof(procInfo);
  
 diff --git a/src/libYARP_os/src/yarp/os/impl/LogForwarder.cpp b/src/libYARP_os/src/yarp/os/impl/LogForwarder.cpp
 index 9a1345d..1f11ae3 100644
@@ -923,6 +1001,22 @@ index 74b1223..4bdb470 100644
          } else {
              yCError(THREADIMPL, "Cannot get scheduling policy without ACE");
          }
+diff --git a/src/libYARP_run/src/yarp/run/impl/PlatformSysPrctl.h b/src/libYARP_run/src/yarp/run/impl/PlatformSysPrctl.h
+index fbfcd2f..92c70e9 100644
+--- a/src/libYARP_run/src/yarp/run/impl/PlatformSysPrctl.h
++++ b/src/libYARP_run/src/yarp/run/impl/PlatformSysPrctl.h
+@@ -13,7 +13,10 @@
+ 
+ namespace yarp::run::impl {
+ 
+-#if defined(YARP_HAS_SYS_PRCTL_H)
++#if defined(__FTLC__) && !defined(__linux__) // it has the header also on macOS and Windows, but without the function
++#define PR_SET_PDEATHSIG 1
++inline int prctl(int, int) { return 0; }
++#elif defined(YARP_HAS_SYS_PRCTL_H)
+     using ::prctl;
+ #endif
+ 
 diff --git a/src/libYARP_sig/src/CMakeLists.txt b/src/libYARP_sig/src/CMakeLists.txt
 index 6a50cbf..0e373d0 100644
 --- a/src/libYARP_sig/src/CMakeLists.txt
@@ -947,46 +1041,56 @@ index fade39b..dbe4d8d 100644
 +// Compiled here and not as its own file: it has only explicit instantiations, and FTLC does not take such a member of a static library
 +#include "PointCloud.cpp"
 diff --git a/src/libYARP_sig/src/yarp/sig/Vector.h b/src/libYARP_sig/src/yarp/sig/Vector.h
-index 337cc36..aef93a7 100644
+index 337cc36..90606ce 100644
 --- a/src/libYARP_sig/src/yarp/sig/Vector.h
 +++ b/src/libYARP_sig/src/yarp/sig/Vector.h
-@@ -55,6 +55,7 @@ class YARP_sig_API yarp::sig::VectorOfDouble : public yarp::sig::VectorOfDoubleD
+@@ -55,6 +55,9 @@ class YARP_sig_API yarp::sig::VectorOfDouble : public yarp::sig::VectorOfDoubleD
      using yarp::sig::VectorOfDoubleData::VectorOfDoubleData;
      using yarp::sig::VectorBase<VectorOfDouble, double>::VectorBase;
      using yarp::sig::VectorBase<VectorOfDouble, double>::operator=;
++#ifdef __FTLC__ // it does not find the inherited one
 +    VectorOfDouble(std::initializer_list<double> values) : VectorBase<VectorOfDouble, double>(values) {}
++#endif
  
      /**
       * Returns a human readable representation of the vector, with formatted numbers.
-@@ -81,6 +82,7 @@ class YARP_sig_API yarp::sig::VectorOfInt : public yarp::sig::VectorOfInt32Data,
+@@ -81,6 +84,9 @@ class YARP_sig_API yarp::sig::VectorOfInt : public yarp::sig::VectorOfInt32Data,
      using yarp::sig::VectorOfInt32Data::VectorOfInt32Data;
      using yarp::sig::VectorBase<VectorOfInt, int>::VectorBase;
      using yarp::sig::VectorBase<VectorOfInt, int>::operator=;
++#ifdef __FTLC__ // it does not find the inherited one
 +    VectorOfInt(std::initializer_list<int> values) : VectorBase<VectorOfInt, int>(values) {}
++#endif
      protected:
  #ifndef SWIG
      auto& privVec() { return privdata; }
-@@ -96,6 +98,7 @@ class YARP_sig_API yarp::sig::VectorOfFloat : public yarp::sig::VectorOfFloatDat
+@@ -96,6 +102,9 @@ class YARP_sig_API yarp::sig::VectorOfFloat : public yarp::sig::VectorOfFloatDat
      using yarp::sig::VectorOfFloatData::VectorOfFloatData;
      using yarp::sig::VectorBase<VectorOfFloat, float>::VectorBase;
      using yarp::sig::VectorBase<VectorOfFloat, float>::operator=;
++#ifdef __FTLC__ // it does not find the inherited one
 +    VectorOfFloat(std::initializer_list<float> values) : VectorBase<VectorOfFloat, float>(values) {}
++#endif
  
      /**
       * Returns a human readable representation of the vector, with formatted numbers.
-@@ -122,6 +125,7 @@ class YARP_sig_API yarp::sig::VectorOfString : public yarp::sig::VectorOfStringD
+@@ -122,6 +131,9 @@ class YARP_sig_API yarp::sig::VectorOfString : public yarp::sig::VectorOfStringD
      using yarp::sig::VectorOfStringData::VectorOfStringData;
      using yarp::sig::VectorBase<VectorOfString, std::string>::VectorBase;
      using yarp::sig::VectorBase<VectorOfString, std::string>::operator=;
++#ifdef __FTLC__ // it does not find the inherited one
 +    VectorOfString(std::initializer_list<std::string> values) : VectorBase<VectorOfString, std::string>(values) {}
++#endif
      protected:
  #ifndef SWIG
      auto& privVec() { return privdata; }
-@@ -137,6 +141,7 @@ class YARP_sig_API yarp::sig::VectorOfSizet : public yarp::sig::VectorOfSizetDat
+@@ -137,6 +149,9 @@ class YARP_sig_API yarp::sig::VectorOfSizet : public yarp::sig::VectorOfSizetDat
      using yarp::sig::VectorOfSizetData::VectorOfSizetData;
      using yarp::sig::VectorBase<VectorOfSizet, size_t>::VectorBase;
      using yarp::sig::VectorBase<VectorOfSizet, size_t>::operator=;
++#ifdef __FTLC__ // it does not find the inherited one
 +    VectorOfSizet(std::initializer_list<size_t> values) : VectorBase<VectorOfSizet, size_t>(values) {}
++#endif
      protected:
  #ifndef SWIG
      auto& privVec() { return privdata; }
