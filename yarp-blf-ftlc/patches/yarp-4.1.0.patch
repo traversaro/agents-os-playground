@@ -1050,6 +1050,22 @@ index cb19487..5db6830 100644
  
      DIR* dir;
      char path[PATH_MAX];
+diff --git a/src/libYARP_os/src/yarp/os/impl/SocketTwoWayStream.h b/src/libYARP_os/src/yarp/os/impl/SocketTwoWayStream.h
+index de62adb..5436c04 100644
+--- a/src/libYARP_os/src/yarp/os/impl/SocketTwoWayStream.h
++++ b/src/libYARP_os/src/yarp/os/impl/SocketTwoWayStream.h
+@@ -26,6 +26,11 @@
+ #    include <netinet/tcp.h>
+ #endif
+ 
++// FTLC maps TCP_CORK to TCP_NOPUSH on macOS, but there the data is not sent when it is removed
++#if defined(__FTLC__) && defined(__APPLE__)
++#    undef TCP_CORK
++#endif
++
+ YARP_DECLARE_LOG_COMPONENT(SOCKETTWOWAYSTREAM)
+ 
+ namespace yarp::os::impl {
 diff --git a/src/libYARP_os/src/yarp/os/impl/ThreadImpl.cpp b/src/libYARP_os/src/yarp/os/impl/ThreadImpl.cpp
 index 74b1223..4bdb470 100644
 --- a/src/libYARP_os/src/yarp/os/impl/ThreadImpl.cpp

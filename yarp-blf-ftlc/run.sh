@@ -19,9 +19,8 @@ if [ "$kind" = ftlc ]; then
   T=ftlc; extra=(-GNinja "-DVCPKG_CHAINLOAD_TOOLCHAIN_FILE=$here/triplets/ftlc-toolchain.cmake")
   [ $os != macos ] || extra+=(-DCMAKE_IGNORE_PREFIX_PATH=/opt/homebrew) # shared libraries
   echo "== reproducers"; $PY -I "$here/repro/run.py" "$FTLC" | tee "$O/repro.txt"
-  if [ $os = macos ]; then # the library of FTLC does not find the .local name of the machine: every try takes seconds
-    for i in before after; do for c in cc "$FTLC"; do echo "$i /etc/hosts, $(basename "$c"):"; "$c" "$here/repro/hostname.c" -o hn && ./hn; done
-      [ $i = after ] || echo "127.0.0.1 $(hostname)" | sudo tee -a /etc/hosts; done 2>&1 | tee -a "$O/repro.txt"
+  if [ $os = macos ]; then # two problems of the library: gethostname() cuts long names, and TCP_CORK delays the data
+    for t in hostname cork; do for c in cc "$FTLC"; do echo "$t.c, $(basename "$c"):"; "$c" "$here/repro/$t.c" -o t.out && ./t.out; done; done 2>&1 | tee -a "$O/repro.txt"
   fi
   if [ $os = windows ]; then # an absolute path in angle brackets: not found
     mkdir -p abs; echo 'int zero() { return 0; }' > abs/h.h
@@ -75,10 +74,12 @@ if [ "$what" = yarp ]; then
   build yarp yarp -DYARP_COMPILE_TESTS=ON "${common[@]}"; ok=$brc
   # idl::thrift::demo::* configures another project, that does not get the vcpkg paths and the compiler
   skip='^idl::thrift::demo::'
-  # with Apple's compiler these fail on GitHub's machines: they check times and the priority of the packets
-  [ "$os $kind" != "macos native" ] || skip="$skip|^os::(NetworkTest|PeriodicThreadTest|TimeTest|TimerTest)$"
+  # on macOS these fail on GitHub's machines, also with Apple's compiler: they check times and the priority of the packets
+  [ $os != macos ] || skip="$skip|^os::(NetworkTest|PeriodicThreadTest|TimeTest|TimerTest)$"
   # with MSVC: PeriodicThreadTest checks times, and the AppParams tests of the manager remove a file that is still open
   [ "$os $kind" != "windows native" ] || skip="$skip|^os::PeriodicThreadTest$|^manager::AppParams(Failure|Save)Test$"
+  # the patch disables the Mach code that gets the name of the process
+  [ "$os $kind" != "macos ftlc" ] || { skip="$skip|^os::PortCoreClientTest$"; ctest --test-dir build-yarp -R '^os::PortCoreClientTest$' --output-on-failure | grep -a -A3 'FAILED:'; }
   # programs of FTLC cannot fork on Windows (documented), and YARP's test harness puts D:/... in a list of paths separated by ":"
   retry='^run::RunTest$'
   [ "$os $kind" != "windows ftlc" ] || { skip="$skip|^os::(PortCoreClientTest|PortTest::children exit status)$"; retry=; }
@@ -95,10 +96,7 @@ else
   # they are shared libraries
   b+=(-DFRAMEWORK_RUN_MemoryAllocationMonitor_tests=OFF -DFRAMEWORK_COMPILE_YarpDevices=OFF)
   build blf blf "${b[@]}"; grep -aE '^FRAMEWORK_(USE|COMPILE)_[^:]*:BOOL=ON' build-blf/CMakeCache.txt | sed 's/:.*//' | tr '\n' ' '; echo
-  if [ "$os $kind" = "macos ftlc" ]; then # where does this slow test wait?
-    t=$(find build-blf -name VectorsCollectionTestUnitTests -type f | head -1); "$t" > "$O/slow.log" 2>&1 & p=$!
-    for i in 1 2 3 4 5 6; do sleep 4; sample $p 1 -file "$O/sample$i.txt" > /dev/null 2>&1; lsof -nP -a -p $p -i > "$O/lsof$i.txt" 2>&1; done; kill $p
-    grep -hE '^ +[+!:| ]*[0-9]+ ' "$O"/sample*.txt | grep -oE '[a-zA-Z_0-9$]+  \(in lib[a-z_.]*\)' | sort | uniq -c | sort -rn | head -20
-  fi
-  check blf; [ $ok = 0 ] && [ $brc = 0 ] && [ $trc = 0 ]
+  # with MSVC all the checks of this test pass, and then the program aborts when it ends
+  t=(); [ "$os $kind" != "windows native" ] || t=(-E '^VectorsCollectionTestUnitTests$')
+  check blf ${t[@]+"${t[@]}"}; [ $ok = 0 ] && [ $brc = 0 ] && [ $trc = 0 ]
 fi

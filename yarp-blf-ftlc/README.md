@@ -39,6 +39,9 @@ compiles them all.
 | 20 | `std::get` ignores the overloads that a program adds to `std` (the standard does not allow them) | BLF | |
 | 21 | `'m' is a protected member` if a default argument is the first use of a class whose base is a typedef | BLF (Eigen) | |
 
+On macOS, `gethostname()` cuts the name after 64 characters (`repro/hostname.c`), and data that was written with `TCP_CORK` arrives 5 seconds
+after the option is removed, because FTLC maps it to `TCP_NOPUSH` (`repro/cork.c`). YARP does this for every message.
+
 On Windows, `#include <D:/absolute/path.h>` does not work (`#include "D:/absolute/path.h"` does).
 
 Missing in the library: `backtrace`, `pselect`, `clock_settime`, `swab`, `telldir`, `seekdir`, `gethostbyaddr`, `getprotobynumber`,
